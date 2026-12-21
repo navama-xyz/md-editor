@@ -1,0 +1,121 @@
+//! Colours, fonts and egui style for the dark theme (design/main-window.figcraft).
+
+use std::sync::Arc;
+
+use eframe::egui::{
+    self, Color32, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Visuals,
+};
+
+// Surfaces
+pub const BG: Color32 = Color32::from_rgb(0x16, 0x17, 0x1B);
+pub const PANEL: Color32 = Color32::from_rgb(0x1C, 0x1D, 0x22);
+pub const PREVIEW_BG: Color32 = Color32::from_rgb(0x1A, 0x1B, 0x20);
+pub const ACTIVE_LINE: Color32 = Color32::from_rgb(0x1D, 0x1E, 0x24);
+pub const ROW_ACTIVE: Color32 = Color32::from_rgb(0x26, 0x27, 0x2D);
+pub const BORDER: Color32 = Color32::from_rgb(0x2A, 0x2C, 0x33);
+pub const BUTTON_BORDER: Color32 = Color32::from_rgb(0x3A, 0x3C, 0x44);
+
+// Text
+pub const TEXT: Color32 = Color32::from_rgb(0xE6, 0xE6, 0xE6);
+pub const TEXT_EDITOR: Color32 = Color32::from_rgb(0xD4, 0xD4, 0xD8);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(0x9A, 0x9C, 0xA5);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x6B, 0x6E, 0x78);
+pub const LINE_NUMBER: Color32 = Color32::from_rgb(0x4A, 0x4D, 0x57);
+pub const TEXT_CODE: Color32 = Color32::from_rgb(0xB8, 0xBA, 0xC2);
+
+// Accent (Markdown-icon yellow)
+pub const ACCENT: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
+
+// Sizes from the design
+pub const TOP_BAR_HEIGHT: f32 = 44.0;
+pub const STATUS_BAR_HEIGHT: f32 = 24.0;
+pub const SIDEBAR_WIDTH: f32 = 240.0;
+pub const EDITOR_FONT_SIZE: f32 = 13.0;
+pub const EDITOR_LINE_HEIGHT: f32 = 22.0;
+
+/// Font family for semi-bold UI text (Inter SemiBold).
+pub fn ui_strong() -> FontFamily {
+    FontFamily::Name("ui-strong".into())
+}
+
+/// Font family for bold monospace text (Hack Bold).
+pub fn mono_bold() -> FontFamily {
+    FontFamily::Name("mono-bold".into())
+}
+
+pub fn ui_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+
+pub fn ui_strong_font(size: f32) -> FontId {
+    FontId::new(size, ui_strong())
+}
+
+pub fn mono_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+pub fn mono_bold_font(size: f32) -> FontId {
+    FontId::new(size, mono_bold())
+}
+
+/// Bundled fonts: Inter for the UI, Hack for the editor (both in assets/fonts).
+fn font_definitions() -> FontDefinitions {
+    let mut fonts = FontDefinitions::empty();
+    let mut add = |name: &str, bytes: &'static [u8]| {
+        fonts
+            .font_data
+            .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
+    };
+    add("inter", include_bytes!("../assets/fonts/Inter-Regular.ttf"));
+    add("inter-semibold", include_bytes!("../assets/fonts/Inter-SemiBold.ttf"));
+    add("hack", include_bytes!("../assets/fonts/Hack-Regular.ttf"));
+    add("hack-bold", include_bytes!("../assets/fonts/Hack-Bold.ttf"));
+
+    // Each family falls back to the others for missing glyphs.
+    let families = [
+        (FontFamily::Proportional, ["inter", "hack"]),
+        (ui_strong(), ["inter-semibold", "inter"]),
+        (FontFamily::Monospace, ["hack", "inter"]),
+        (mono_bold(), ["hack-bold", "hack"]),
+    ];
+    for (family, names) in families {
+        fonts
+            .families
+            .insert(family, names.iter().map(|n| (*n).to_owned()).collect());
+    }
+    fonts
+}
+
+pub fn apply(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
+    ctx.set_theme(egui::Theme::Dark);
+
+    let mut visuals = Visuals::dark();
+    visuals.panel_fill = PANEL;
+    visuals.window_fill = PANEL;
+    visuals.extreme_bg_color = BG;
+    visuals.hyperlink_color = ACCENT;
+    visuals.override_text_color = Some(TEXT);
+    visuals.selection.bg_fill = ACCENT.linear_multiply(0.28);
+    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+    visuals.text_cursor.stroke = Stroke::new(2.0, ACCENT);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    visuals.widgets.hovered.weak_bg_fill = ROW_ACTIVE;
+    visuals.widgets.hovered.bg_fill = ROW_ACTIVE;
+    visuals.widgets.hovered.bg_stroke = Stroke::NONE;
+    visuals.widgets.active.weak_bg_fill = BORDER;
+    visuals.widgets.active.bg_stroke = Stroke::NONE;
+    ctx.set_visuals_of(egui::Theme::Dark, visuals);
+
+    ctx.style_mut_of(egui::Theme::Dark, |style| {
+        style.text_styles = [
+            (TextStyle::Small, ui_font(11.0)),
+            (TextStyle::Body, ui_font(13.0)),
+            (TextStyle::Button, ui_font(13.0)),
+            (TextStyle::Heading, ui_strong_font(14.0)),
+            (TextStyle::Monospace, mono_font(EDITOR_FONT_SIZE)),
+        ]
+        .into();
+    });
+}

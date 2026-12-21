@@ -1,7 +1,11 @@
 mod app;
+mod document;
+mod folder;
+mod picker;
 mod text_stats;
 mod theme;
 mod ui;
+mod watch;
 
 use eframe::egui;
 
@@ -18,6 +22,15 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "md-editor",
         options,
-        Box::new(|cc| Ok(Box::new(app::MdEditorApp::new(cc)))),
+        Box::new(|cc| {
+            let mut app = app::MdEditorApp::new(cc);
+            // `md-editor <folder>` opens that folder right away.
+            if let Some(dir) = std::env::args_os().nth(1).map(std::path::PathBuf::from)
+                && dir.is_dir()
+            {
+                app.open_folder(dir, &cc.egui_ctx);
+            }
+            Ok(Box::new(app))
+        }),
     )
 }

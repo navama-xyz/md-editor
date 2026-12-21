@@ -5,3 +5,5 @@ edition = "2024"
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "wayland", "x11"] }
+notify = "9.0.1"
+rfd = "0.18.0"

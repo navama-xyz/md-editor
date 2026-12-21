@@ -68,21 +68,24 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             );
             painter.vline(rect.left() + 136.5, (mid_y - 10.0)..=(mid_y + 10.0), Stroke::new(1.0, BORDER));
 
-            // Current file path
-            let path_rect = painter.text(
-                pos2(rect.left() + 152.0, mid_y),
-                Align2::LEFT_CENTER,
-                format!("{} / ", app.folder_name),
-                ui_font(13.0),
-                TEXT_MUTED,
-            );
-            painter.text(
-                pos2(path_rect.right(), mid_y),
-                Align2::LEFT_CENTER,
-                &app.file_name,
-                ui_font(13.0),
-                TEXT,
-            );
+            // Current file path: folder / sub / file.md, then a dot when unsaved.
+            if let (Some(folder), Some(doc)) = (&app.folder, app.active_doc()) {
+                let mut parts = folder.breadcrumb(&doc.path);
+                let file = parts.pop().unwrap_or_default();
+                let mut x = rect.left() + 152.0;
+                for part in parts {
+                    x = painter
+                        .text(pos2(x, mid_y), Align2::LEFT_CENTER, format!("{part} / "), ui_font(13.0), TEXT_MUTED)
+                        .right();
+                }
+                let file_rect = painter.text(pos2(x, mid_y), Align2::LEFT_CENTER, file, ui_font(13.0), TEXT);
+                if doc.is_dirty() {
+                    painter.circle_filled(pos2(file_rect.right() + 9.0, mid_y), 3.5, ACCENT);
+                }
+            }
+            // Toolbar and export only make sense with a file open.
+            let enabled = app.active_doc().is_some();
+            let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.35) };
 
             // Formatting toolbar
             let mut x = rect.left() + TOOLBAR_LEFT;
@@ -94,16 +97,17 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                     }
                     Tool::Button { label, tip, width, style } => {
                         let r = Rect::from_min_size(pos2(x, mid_y - 14.0), vec2(*width, 28.0));
+                        let sense = if enabled { Sense::click() } else { Sense::hover() };
                         let response = ui
-                            .interact(r, ui.scope_id().with(("tool", *label)), Sense::click())
+                            .interact(r, ui.scope_id().with(("tool", *label)), sense)
                             .on_hover_text(*tip);
-                        let color = if response.hovered() {
+                        let color = if enabled && response.hovered() {
                             painter.rect_filled(r, 4, ROW_ACTIVE);
                             TEXT
                         } else {
                             TEXT_DIM
                         };
-                        draw_glyph(ui, &painter, r, label, *style, color);
+                        draw_glyph(ui, &painter, r, label, *style, dim(color));
                         x += width + 4.0;
                     }
                 }
@@ -111,18 +115,19 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
 
             // Export button (action comes with the DOCX export phase)
             let export = Rect::from_min_size(pos2(rect.right() - 124.0, mid_y - 14.0), vec2(108.0, 28.0));
+            let sense = if enabled { Sense::click() } else { Sense::hover() };
             let response = ui
-                .interact(export, ui.scope_id().with("export"), Sense::click())
+                .interact(export, ui.scope_id().with("export"), sense)
                 .on_hover_text("Export to DOCX");
-            let fill = if response.hovered() { ROW_ACTIVE } else { Color32::TRANSPARENT };
+            let fill = if enabled && response.hovered() { ROW_ACTIVE } else { Color32::TRANSPARENT };
             painter.rect(
                 export,
                 CornerRadius::same(6),
                 fill,
-                Stroke::new(1.0, BUTTON_BORDER),
+                Stroke::new(1.0, dim(BUTTON_BORDER)),
                 egui::StrokeKind::Inside,
             );
-            painter.text(export.center(), Align2::CENTER_CENTER, "Export DOCX", ui_font(12.0), TEXT);
+            painter.text(export.center(), Align2::CENTER_CENTER, "Export DOCX", ui_font(12.0), dim(TEXT));
 
             painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, BORDER));
         });

@@ -7,16 +7,16 @@ use eframe::egui::{
     text::LayoutJob,
 };
 
-use crate::app::MdEditorApp;
+use crate::document::Document;
 use crate::theme::*;
 
 const GUTTER_WIDTH: f32 = 56.0;
 const GUTTER_GAP: f32 = 16.0;
 
-pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
+pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize) {
     let full_rect = ui.max_rect();
     egui::ScrollArea::vertical()
-        .id_salt("editor_scroll")
+        .id_salt(("editor_scroll", &doc.path))
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.horizontal_top(|ui| {
@@ -31,7 +31,8 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                     job.wrap.max_width = wrap_width;
                     ui.fonts_mut(|f| f.layout_job(job))
                 };
-                let output = TextEdit::multiline(&mut app.text)
+                let output = TextEdit::multiline(&mut doc.text)
+                    .id_salt(("editor_text", &doc.path))
                     .frame(Frame::NONE)
                     .margin(Margin { left: 0, right: 16, top: 16, bottom: 16 })
                     .desired_width(f32::INFINITY)
@@ -39,9 +40,12 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                     .layouter(&mut layouter)
                     .show(ui);
 
+                if output.response.response.changed() {
+                    doc.edited();
+                }
                 let cursor = output.cursor_range.map(|r| r.primary);
                 if let Some(c) = cursor {
-                    app.cursor = c.index.0;
+                    *cursor_out = c.index.0;
                 }
                 let active_row_y = cursor.map(|c| output.galley.pos_from_cursor(c).center().y);
 

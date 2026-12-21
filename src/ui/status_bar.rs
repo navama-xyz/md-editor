@@ -1,4 +1,4 @@
-//! Bottom status bar: save state on the left, cursor and document info on the right.
+//! Bottom status bar: save state (or the latest notice) on the left, document info on the right.
 
 use eframe::egui::{self, Align2, Frame, Stroke, Ui, pos2};
 
@@ -16,16 +16,31 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             let mid_y = rect.center().y;
             painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, BORDER));
 
-            // Save state is static until autosave is built (FR-06).
-            painter.circle_filled(pos2(rect.left() + 17.0, mid_y), 3.0, ACCENT);
-            painter.text(pos2(rect.left() + 26.0, mid_y), Align2::LEFT_CENTER, "Saved", ui_font(11.0), TEXT_DIM);
+            let left = if let Some(notice) = &app.notice {
+                Some((ACCENT, notice.clone()))
+            } else {
+                app.active_doc().map(|doc| {
+                    if doc.is_dirty() {
+                        (ACCENT, "Unsaved changes · Ctrl+S to save".to_owned())
+                    } else {
+                        (TEXT_MUTED, "Saved".to_owned())
+                    }
+                })
+            };
+            if let Some((dot, text)) = left {
+                painter.circle_filled(pos2(rect.left() + 17.0, mid_y), 3.0, dot);
+                painter.text(pos2(rect.left() + 26.0, mid_y), Align2::LEFT_CENTER, text, ui_font(11.0), TEXT_DIM);
+            }
 
+            let Some(doc) = app.active_doc() else {
+                return;
+            };
             let (line, col) = app.cursor_line_col();
             let items = [
                 format!("Ln {line}, Col {col}"),
                 format!("{} words", app.word_count()),
                 "UTF-8".to_owned(),
-                "LF".to_owned(),
+                doc.line_ending.label().to_owned(),
                 "Markdown".to_owned(),
             ];
             let mut x = rect.right() - 16.0;

@@ -30,6 +30,7 @@ const FIND_NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::
 const FIND_PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::F3);
 const TOGGLE_WRAP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::Z);
 const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
+const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::E);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SidebarTab {
@@ -95,6 +96,8 @@ pub struct MdEditorApp {
     pub settings_open: bool,
     /// Monospace fonts on the system, listed the first time they are needed.
     mono_fonts: Option<Vec<String>>,
+    /// A DOCX export waiting for the save dialog: the file and the page size.
+    export_pending: Option<(PathBuf, md2docx::PageSize)>,
     /// The find / replace bar (FR-11).
     pub find: FindBar,
     /// A find action from the keyboard (F3, Escape), handled with the bar's own.
@@ -158,6 +161,7 @@ impl MdEditorApp {
             settings_modified,
             settings_open: false,
             mono_fonts: None,
+            export_pending: None,
             find: FindBar::default(),
             find_action: None,
             editor_scroll: 0.0,
@@ -449,6 +453,35 @@ impl MdEditorApp {
         self.sidebar_tab = SidebarTab::Files;
         self.flash_row = Some((dir.clone(), Instant::now()));
         self.reveal_row = Some(dir);
+    }
+
+    /// Exports the open file as DOCX at `page` (FR-22): asks where to save,
+    /// suggesting the same name next to it. The page size is remembered.
+    pub fn export_docx(&mut self, page: md2docx::PageSize, ctx: &egui::Context) {
+        self.menu_open = false;
+        let Some(path) = self.active_doc().map(|d| d.path.clone()) else {
+            return;
+        };
+        self.change_settings(ctx, |s| s.export_page = page);
+        self.export_pending = Some((path.clone(), page));
+        self.picker.save_docx(ctx, &path.with_extension("docx"));
+    }
+
+    fn finish_export(&mut self, mut out: PathBuf, ctx: &egui::Context) {
+        let Some((path, page)) = self.export_pending.take() else {
+            return;
+        };
+        if out.extension().is_none() {
+            out.set_extension("docx");
+        }
+        let Some(doc) = self.docs.iter().find(|d| d.path == path) else {
+            self.notice = Some("The file to export is no longer open".into());
+            return;
+        };
+        self.notice = Some(match crate::export::export(doc, page, &out, &self.preview.remote, ctx) {
+            Ok(()) => format!("Exported to {}", session::tilde(&out)),
+            Err(e) => format!("Can't export: {e}"),
+        });
     }
 
     pub fn open_settings(&mut self) {
@@ -928,6 +961,9 @@ impl MdEditorApp {
         if ctx.input_mut(|i| i.consume_shortcut(&SETTINGS)) {
             self.open_settings();
         }
+        if self.active_doc().is_some() && ctx.input_mut(|i| i.consume_shortcut(&EXPORT)) {
+            self.export_docx(self.settings.export_page, ctx);
+        }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.menu_open {
                 self.menu_open = false;
@@ -961,6 +997,7 @@ impl eframe::App for MdEditorApp {
         match self.picker.poll() {
             Some(Picked::Folder(root)) => self.set_folder(root, None, &ctx),
             Some(Picked::File(file)) => self.open_picked_file(file, &ctx),
+            Some(Picked::ExportTo(out)) => self.finish_export(out, &ctx),
             None => {}
         }
         self.handle_disk_changes();

@@ -10,6 +10,8 @@ use eframe::egui;
 pub enum Picked {
     Folder(PathBuf),
     File(PathBuf),
+    /// Where to save a DOCX export.
+    ExportTo(PathBuf),
 }
 
 #[derive(Default)]
@@ -31,6 +33,22 @@ impl Picker {
                 .add_filter("Markdown", &["md", "markdown"])
                 .pick_file()
                 .map(Picked::File)
+        });
+    }
+
+    /// The save dialog for a DOCX export, starting at `suggested`.
+    pub fn save_docx(&mut self, ctx: &egui::Context, suggested: &std::path::Path) {
+        let dir = suggested.parent().map(std::path::Path::to_owned);
+        let name = suggested.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.run(ctx, move || {
+            let mut dialog = rfd::FileDialog::new()
+                .set_title("Export to DOCX")
+                .add_filter("Word document", &["docx"])
+                .set_file_name(name);
+            if let Some(dir) = dir {
+                dialog = dialog.set_directory(dir);
+            }
+            dialog.save_file().map(Picked::ExportTo)
         });
     }
 

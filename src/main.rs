@@ -1,6 +1,7 @@
 mod app;
 mod document;
 mod editing;
+mod export;
 mod find;
 mod folder;
 mod fonts;

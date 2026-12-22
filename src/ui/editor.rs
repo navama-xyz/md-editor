@@ -62,9 +62,9 @@ pub fn text_id(doc: &Document) -> egui::Id {
     egui::Id::unique(("editor_text", &doc.path))
 }
 
-/// Replaces the whole text as one undo step (Replace, Replace all) and puts
-/// the cursor at `cursor` (a char index).
-pub fn replace_text(ctx: &egui::Context, doc: &mut Document, text: String, cursor: usize) {
+/// Replaces the whole text as one undo step (replace, formatting, list keys,
+/// pasted images) and selects the char range `selection`.
+pub fn replace_text(ctx: &egui::Context, doc: &mut Document, text: String, selection: (usize, usize)) {
     let id = text_id(doc);
     let mut state = TextEditState::load(ctx, id).unwrap_or_default();
     let before = state.cursor.char_range().unwrap_or(CCursorRange::one(CCursor::new(0)));
@@ -72,7 +72,7 @@ pub fn replace_text(ctx: &egui::Context, doc: &mut Document, text: String, curso
     undoer.add_undo(&(before, doc.text.clone()));
     doc.text = text;
     doc.edited();
-    let after = CCursorRange::one(CCursor::new(cursor));
+    let after = CCursorRange::two(CCursor::new(selection.0), CCursor::new(selection.1));
     undoer.add_undo(&(after, doc.text.clone()));
     state.set_undoer(undoer);
     state.cursor.set_char_range(Some(after));
@@ -360,12 +360,12 @@ mod tests {
         std::fs::write(&path, "old text").unwrap();
         let mut doc = Document::open(&path).unwrap();
         let ctx = egui::Context::default();
-        replace_text(&ctx, &mut doc, "new text".into(), 3);
+        replace_text(&ctx, &mut doc, "new text".into(), (3, 3));
         assert_eq!(doc.text, "new text");
         assert!(doc.is_dirty());
 
         let mut undoer = TextEditState::load(&ctx, text_id(&doc)).unwrap().undoer();
-        let now = (CCursorRange::one(CCursor::new(3)), "new text".to_owned());
+        let now = (CCursorRange::two(CCursor::new(3), CCursor::new(3)), "new text".to_owned());
         let back = undoer.undo(&now).map(|(_, text)| text.clone());
         assert_eq!(back.as_deref(), Some("old text"));
     }

@@ -16,7 +16,8 @@ use crate::watch::FolderWatcher;
 use crate::ui::editor::{self, Selection};
 use crate::ui::find_bar::{self, FindBar};
 use crate::ui::preview::PreviewState;
-use crate::{find, text_stats, theme, ui};
+use crate::editing::{self, Format, ListKind};
+use crate::{find, paste, text_stats, theme, ui};
 
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const OPEN_FILE: KeyboardShortcut =
@@ -431,6 +432,117 @@ impl MdEditorApp {
         self.reveal_row = Some(dir);
     }
 
+    /// Applies a formatting command to the selection (toolbar, shortcuts) and
+    /// puts focus back in the editor.
+    pub fn format(&mut self, format: Format, ctx: &egui::Context) {
+        let Some(doc) = self.active_doc() else {
+            return;
+        };
+        let (start, end) = self.editor_selection(ctx, doc);
+        let edit = editing::apply(format, &doc.text, start, end);
+        self.apply_edit(edit, ctx);
+    }
+
+    /// The editor's selection as byte offsets (start ≤ end), read from the
+    /// text box itself so it is current even within a frame.
+    fn editor_selection(&self, ctx: &egui::Context, doc: &Document) -> (usize, usize) {
+        let state = egui::text_edit::TextEditState::load(ctx, editor::text_id(doc));
+        let (a, b) = state
+            .and_then(|s| s.cursor.char_range())
+            .map(|r| (r.primary.index.0, r.secondary.index.0))
+            .unwrap_or(self.selection);
+        (byte_index(&doc.text, a.min(b)), byte_index(&doc.text, a.max(b)))
+    }
+
+    /// Writes an edit into the open file as one undo step, keeps the editor focused.
+    fn apply_edit(&mut self, edit: editing::Edit, ctx: &egui::Context) {
+        let Some(doc) = self.active_doc_mut() else {
+            return;
+        };
+        let start = find::char_index(&edit.text, edit.start);
+        let end = find::char_index(&edit.text, edit.end);
+        editor::replace_text(ctx, doc, edit.text, (start, end));
+        self.set_selection = Some(Selection { start, end, focus: true });
+    }
+
+    /// Editing keys while the editor has focus: formatting shortcuts (FR-19),
+    /// Enter / Tab on lists (FR-20) and pasted images (FR-21).
+    fn handle_editor_keys(&mut self, ctx: &egui::Context) {
+        let Some(doc) = self.active_doc() else {
+            return;
+        };
+        if !ctx.memory(|m| m.has_focus(editor::text_id(doc))) {
+            return;
+        }
+        let ctrl = Modifiers::COMMAND;
+        let ctrl_shift = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+        let mut shortcuts = vec![
+            (ctrl, Key::B, Format::Bold),
+            (ctrl, Key::I, Format::Italic),
+            (ctrl_shift, Key::X, Format::Strike),
+            (ctrl, Key::E, Format::Code),
+            (ctrl, Key::K, Format::Link),
+            (ctrl_shift, Key::Num7, Format::List(ListKind::Numbered)),
+            (ctrl_shift, Key::Num8, Format::List(ListKind::Bullet)),
+            (ctrl_shift, Key::Num9, Format::List(ListKind::Task { checked: false })),
+            (ctrl_shift, Key::Num0, Format::List(ListKind::Task { checked: true })),
+            (ctrl, Key::Num0, Format::Heading(0)),
+        ];
+        let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];
+        shortcuts.extend(digits.into_iter().zip(1..).map(|(key, level)| (ctrl, key, Format::Heading(level))));
+        for (modifiers, key, format) in shortcuts {
+            if take_key(ctx, modifiers, key) {
+                self.format(format, ctx);
+                return;
+            }
+        }
+
+        let (start, end) = self.editor_selection(ctx, doc);
+        let list_edit = if key_down(ctx, Modifiers::NONE, Key::Enter) && start == end {
+            editing::enter(&doc.text, start).map(|e| (Modifiers::NONE, Key::Enter, e))
+        } else if key_down(ctx, Modifiers::NONE, Key::Tab) {
+            editing::indent(&doc.text, start, end, false).map(|e| (Modifiers::NONE, Key::Tab, e))
+        } else if key_down(ctx, Modifiers::SHIFT, Key::Tab) {
+            editing::indent(&doc.text, start, end, true).map(|e| (Modifiers::SHIFT, Key::Tab, e))
+        } else {
+            None
+        };
+        if let Some((modifiers, key, edit)) = list_edit {
+            take_key(ctx, modifiers, key);
+            self.apply_edit(edit, ctx);
+            return;
+        }
+
+        // An image on the clipboard (with no text) arrives as PasteImage.
+        let image = ctx.input_mut(|i| {
+            let at = i.events.iter().position(|e| matches!(e, egui::Event::PasteImage(_)))?;
+            match i.events.remove(at) {
+                egui::Event::PasteImage(image) => Some(image),
+                _ => None,
+            }
+        });
+        if let Some(image) = image {
+            self.paste_image(&image, ctx);
+        }
+    }
+
+    /// Saves a pasted image under `assets/` and links it at the cursor (FR-21).
+    fn paste_image(&mut self, image: &egui::ColorImage, ctx: &egui::Context) {
+        let Some(doc) = self.active_doc() else {
+            return;
+        };
+        let dir = doc.path.parent().unwrap_or(Path::new(".")).to_owned();
+        match paste::save_image(&dir, image) {
+            Ok(relative) => {
+                let (start, end) = self.editor_selection(ctx, doc);
+                let edit = editing::insert(&doc.text, start, end, &format!("![]({relative})"));
+                self.apply_edit(edit, ctx);
+                self.notice = Some(format!("Saved pasted image as {relative}"));
+            }
+            Err(e) => self.notice = Some(format!("Can't save the pasted image: {e}")),
+        }
+    }
+
     /// Opens the find bar (Ctrl+F) or find and replace (Ctrl+H), starting from
     /// the selected text when there is any.
     pub fn open_find(&mut self, replace: bool) {
@@ -508,7 +620,7 @@ impl MdEditorApp {
                 text.replace_range(range.clone(), &with);
                 let after = range.start + with.len();
                 let cursor = find::char_index(&text, after);
-                editor::replace_text(ctx, doc, text, cursor);
+                editor::replace_text(ctx, doc, text, (cursor, cursor));
                 self.find.refresh(&self.docs[i]);
                 self.find.select_from(after);
             }
@@ -520,7 +632,7 @@ impl MdEditorApp {
                 let (text, count) = search.replace_all(&doc.text, &self.find.replacement);
                 if count > 0 {
                     let cursor = self.selection.0.min(text.chars().count());
-                    editor::replace_text(ctx, doc, text, cursor);
+                    editor::replace_text(ctx, doc, text, (cursor, cursor));
                     self.notice = Some(format!("Replaced {count} {}", if count == 1 { "match" } else { "matches" }));
                 }
                 self.find.refresh(&self.docs[i]);
@@ -717,6 +829,7 @@ impl MdEditorApp {
                 self.find_step(true);
             }
         }
+        self.handle_editor_keys(ctx);
         if ctx.input_mut(|i| i.consume_shortcut(&TOGGLE_WRAP)) {
             self.word_wrap = !self.word_wrap;
         }
@@ -774,4 +887,56 @@ impl eframe::App for MdEditorApp {
 /// Byte offset of char index `chars` in `text` (the end when it is past it).
 fn byte_index(text: &str, chars: usize) -> usize {
     text.char_indices().nth(chars).map_or(text.len(), |(b, _)| b)
+}
+
+/// True when `key` is pressed this frame with exactly `modifiers` (by logical
+/// or physical key, so Ctrl+Shift+8 works whatever Shift+8 types).
+fn key_down(ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
+    ctx.input(|i| i.events.iter().any(|e| key_matches(e, modifiers, key)))
+}
+
+/// Like `key_down`, and removes the key press so the text box doesn't see it.
+fn take_key(ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
+    ctx.input_mut(|i| {
+        let before = i.events.len();
+        i.events.retain(|e| !key_matches(e, modifiers, key));
+        i.events.len() != before
+    })
+}
+
+fn key_matches(event: &egui::Event, modifiers: Modifiers, key: Key) -> bool {
+    matches!(
+        event,
+        egui::Event::Key { key: k, physical_key, pressed: true, modifiers: m, .. }
+            if (*k == key || *physical_key == Some(key)) && m.matches_exact(modifiers)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_match_physical_keys_and_exact_modifiers() {
+        let ctrl_shift = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+        // Shift+8 types "*", but the key is still the 8 key.
+        let star = egui::Event::Key {
+            key: Key::Plus,
+            physical_key: Some(Key::Num8),
+            pressed: true,
+            repeat: false,
+            modifiers: ctrl_shift,
+        };
+        assert!(key_matches(&star, ctrl_shift, Key::Num8));
+        assert!(!key_matches(&star, Modifiers::COMMAND, Key::Num8));
+        let enter = egui::Event::Key {
+            key: Key::Enter,
+            physical_key: Some(Key::Enter),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::SHIFT,
+        };
+        assert!(!key_matches(&enter, Modifiers::NONE, Key::Enter));
+        assert_eq!(byte_index("café", 4), 5);
+    }
 }

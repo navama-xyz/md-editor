@@ -1,9 +1,11 @@
 mod app;
 mod document;
+mod editing;
 mod find;
 mod folder;
 mod markdown;
 mod outline;
+mod paste;
 mod picker;
 mod remote;
 mod session;

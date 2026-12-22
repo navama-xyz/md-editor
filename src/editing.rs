@@ -16,7 +16,8 @@ pub struct Edit {
 pub enum ListKind {
     Bullet,
     Numbered,
-    Task,
+    /// Task list items, checked (`- [x]`) or not (`- [ ]`).
+    Task { checked: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,7 +157,7 @@ impl Marker {
         match self {
             Marker::Bullet(_) => Some(ListKind::Bullet),
             Marker::Number(..) => Some(ListKind::Numbered),
-            Marker::Task(..) => Some(ListKind::Task),
+            Marker::Task(_, checked) => Some(ListKind::Task { checked }),
             Marker::Quote => None,
         }
     }
@@ -232,7 +233,8 @@ fn list(text: &str, start: usize, end: usize, kind: ListKind) -> Edit {
         match kind {
             ListKind::Bullet => format!("{indent}- {content}"),
             ListKind::Numbered => format!("{indent}{number}. {content}"),
-            ListKind::Task => format!("{indent}- [ ] {content}"),
+            ListKind::Task { checked: false } => format!("{indent}- [ ] {content}"),
+            ListKind::Task { checked: true } => format!("{indent}- [x] {content}"),
         }
     })
 }
@@ -359,7 +361,13 @@ mod tests {
         assert_eq!(fmt(Format::List(ListKind::Bullet), "|a\nb|"), "|- a\n- b|");
         assert_eq!(fmt(Format::List(ListKind::Bullet), "|- a\n- b|"), "|a\nb|");
         assert_eq!(fmt(Format::List(ListKind::Numbered), "|- a\n\n- b|"), "|1. a\n\n2. b|");
-        assert_eq!(fmt(Format::List(ListKind::Task), "it|em"), "- [ ] it|em");
+        let open = Format::List(ListKind::Task { checked: false });
+        let done = Format::List(ListKind::Task { checked: true });
+        assert_eq!(fmt(open, "it|em"), "- [ ] it|em");
+        assert_eq!(fmt(done, "it|em"), "- [x] it|em");
+        // The other kind of task flips; the same kind is removed.
+        assert_eq!(fmt(done, "|- [ ] a\n- [ ] b|"), "|- [x] a\n- [x] b|");
+        assert_eq!(fmt(done, "- [x] it|em"), "it|em");
         assert_eq!(fmt(Format::List(ListKind::Bullet), "  1. it|em"), "  - it|em");
     }
 

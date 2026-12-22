@@ -484,7 +484,8 @@ impl MdEditorApp {
             (ctrl, Key::K, Format::Link),
             (ctrl_shift, Key::Num7, Format::List(ListKind::Numbered)),
             (ctrl_shift, Key::Num8, Format::List(ListKind::Bullet)),
-            (ctrl_shift, Key::Num9, Format::List(ListKind::Task)),
+            (ctrl_shift, Key::Num9, Format::List(ListKind::Task { checked: false })),
+            (ctrl_shift, Key::Num0, Format::List(ListKind::Task { checked: true })),
             (ctrl, Key::Num0, Format::Heading(0)),
         ];
         let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];

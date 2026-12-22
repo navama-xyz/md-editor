@@ -12,6 +12,7 @@ use crate::outline::{self, Heading};
 use crate::picker::{Picked, Picker};
 use crate::session::{self, Recent, Session};
 use crate::settings::{self, Settings};
+use crate::spell::Speller;
 use crate::sync::ScrollSync;
 use crate::watch::FolderWatcher;
 use crate::ui::editor::{self, Selection};
@@ -36,6 +37,24 @@ const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(M
 pub enum SidebarTab {
     Files,
     Outline,
+}
+
+/// The suggestions menu for one misspelled word.
+pub struct SpellMenu {
+    /// The word's byte range in the file, as of `revision`.
+    pub range: std::ops::Range<usize>,
+    pub word: String,
+    pub suggestions: Vec<String>,
+    /// Where it was right-clicked.
+    pub pos: egui::Pos2,
+    path: PathBuf,
+    revision: u64,
+}
+
+pub enum SpellAction {
+    Replace(String),
+    AddToDictionary,
+    Ignore,
 }
 
 /// Something waiting for the user to decide about unsaved changes.
@@ -96,6 +115,13 @@ pub struct MdEditorApp {
     pub settings_open: bool,
     /// Monospace fonts on the system, listed the first time they are needed.
     mono_fonts: Option<Vec<String>>,
+    /// The spell checker (phase 12) and which lines of the open file are code.
+    pub speller: Speller,
+    spell_code_lines: Option<(PathBuf, u64, Arc<Vec<bool>>)>,
+    /// Dictionaries found on the system, listed the first time they are needed.
+    spell_languages: Option<Vec<(String, String)>>,
+    /// The suggestions menu for a right-clicked misspelled word (design 12a).
+    pub spell_menu: Option<SpellMenu>,
     /// A DOCX export waiting for the save dialog: the file and the page size.
     export_pending: Option<(PathBuf, md2docx::PageSize)>,
     /// The find / replace bar (FR-11).
@@ -162,6 +188,10 @@ impl MdEditorApp {
             settings_open: false,
             mono_fonts: None,
             export_pending: None,
+            speller: Speller::new(settings::path().and_then(|p| p.parent().map(|d| d.join("dictionary.txt")))),
+            spell_code_lines: None,
+            spell_menu: None,
+            spell_languages: None,
             find: FindBar::default(),
             find_action: None,
             editor_scroll: 0.0,
@@ -455,6 +485,92 @@ impl MdEditorApp {
         self.reveal_row = Some(dir);
     }
 
+    /// Loads the dictionary for the settings (when spell check is on) and
+    /// takes finished loads.
+    fn update_speller(&mut self, ctx: &egui::Context) {
+        if self.settings.spell_check {
+            self.speller.set_language(&self.settings.spell_language, ctx);
+        }
+        self.speller.poll();
+        if let Some(error) = self.speller.error.take() {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Misspelled words on the lines around the editor's view (from the last
+    /// frame's layout), as byte ranges.
+    pub fn misspelled_in_view(&mut self) -> Vec<std::ops::Range<usize>> {
+        if !self.settings.spell_check || !self.speller.ready() {
+            return Vec::new();
+        }
+        let Some(doc) = self.active.and_then(|i| self.docs.get(i)) else {
+            return Vec::new();
+        };
+        let key = (doc.path.clone(), doc.revision());
+        let code = match &self.spell_code_lines {
+            Some((p, r, lines)) if (p, r) == (&key.0, &key.1) => lines.clone(),
+            _ => {
+                let lines = Arc::new(crate::spell::code_lines(&doc.text));
+                self.spell_code_lines = Some((key.0, key.1, lines.clone()));
+                lines
+            }
+        };
+        // Lines in view, with a margin; everything on the first frame of a file.
+        const MARGIN: usize = 40;
+        let tops = &self.editor_line_tops;
+        let (first, last) = if tops.is_empty() {
+            (0, 200)
+        } else {
+            let line_at = |y: f32| tops.partition_point(|&t| t <= y).saturating_sub(1);
+            (
+                line_at(self.editor_scroll).saturating_sub(MARGIN),
+                line_at(self.editor_scroll + self.editor_viewport) + MARGIN,
+            )
+        };
+        let text = doc.text.clone();
+        self.speller.misspelled(&text, first..last, &code)
+    }
+
+    /// A right-click in the editor: opens the suggestions menu when it is on
+    /// a misspelled word.
+    pub fn editor_context_click(&mut self, char_index: usize, pos: egui::Pos2, misspelled: &[std::ops::Range<usize>]) {
+        let Some(doc) = self.active_doc() else {
+            return;
+        };
+        let at = byte_index(&doc.text, char_index);
+        // The pointer may be just past the word's last letter.
+        let Some(range) = misspelled.iter().find(|r| r.start <= at && at <= r.end).cloned() else {
+            self.spell_menu = None;
+            return;
+        };
+        let word = doc.text[range.clone()].to_owned();
+        let suggestions = self.speller.suggest(&word);
+        self.spell_menu = Some(SpellMenu { range, word, suggestions, pos, path: doc.path.clone(), revision: doc.revision() });
+    }
+
+    /// Carries out a choice from the suggestions menu.
+    pub fn spell_action(&mut self, action: SpellAction, ctx: &egui::Context) {
+        let Some(menu) = self.spell_menu.take() else {
+            return;
+        };
+        match action {
+            SpellAction::Replace(with) => {
+                // Only if the text hasn't changed under the menu.
+                let Some(doc) = self.active_doc().filter(|d| d.path == menu.path && d.revision() == menu.revision) else {
+                    return;
+                };
+                let edit = editing::insert(&doc.text, menu.range.start, menu.range.end, &with);
+                self.apply_edit(edit, ctx);
+            }
+            SpellAction::AddToDictionary => {
+                if let Err(e) = self.speller.add_to_dictionary(&menu.word) {
+                    self.notice = Some(e);
+                }
+            }
+            SpellAction::Ignore => self.speller.ignore(&menu.word),
+        }
+    }
+
     /// Exports the open file as DOCX at `page` (FR-22): asks where to save,
     /// suggesting the same name next to it. The page size is remembered.
     pub fn export_docx(&mut self, page: md2docx::PageSize, ctx: &egui::Context) {
@@ -532,7 +648,12 @@ impl MdEditorApp {
         self.settings_path.clone()
     }
 
-    /// Monospace font families for the settings window (fontconfig, cached).
+    /// Spell check dictionaries for the settings window (cached).
+    pub fn spell_languages(&mut self) -> &[(String, String)] {
+        self.spell_languages.get_or_insert_with(crate::spell::available_languages)
+    }
+
+        /// Monospace font families for the settings window (fontconfig, cached).
     pub fn monospace_fonts(&mut self) -> &[String] {
         self.mono_fonts.get_or_insert_with(crate::fonts::monospace_families)
     }
@@ -965,7 +1086,9 @@ impl MdEditorApp {
             self.export_docx(self.settings.export_page, ctx);
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.menu_open {
+            if self.spell_menu.is_some() {
+                self.spell_menu = None;
+            } else if self.menu_open {
                 self.menu_open = false;
             } else if self.find.open {
                 self.find_action = Some(find_bar::Action::Close);
@@ -1001,12 +1124,14 @@ impl eframe::App for MdEditorApp {
             None => {}
         }
         self.handle_disk_changes();
+        self.update_speller(&ctx);
         self.handle_input(&ctx);
 
         ui::top_bar::show(ui, self);
         ui::status_bar::show(ui, self);
         ui::sidebar::show(ui, self);
         ui::workspace::show(ui, self);
+        ui::spell_menu::show(&ctx, self);
         ui::settings_window::show(&ctx, self);
 
         self.autosave(&ctx);

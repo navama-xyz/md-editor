@@ -5,6 +5,7 @@ pub mod path_bar;
 pub mod preview;
 pub mod settings_window;
 pub mod sidebar;
+pub mod spell_menu;
 pub mod status_bar;
 pub mod top_bar;
 pub mod workspace;

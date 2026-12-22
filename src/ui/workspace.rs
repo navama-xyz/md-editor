@@ -62,6 +62,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 app.find.refresh(&app.docs[i]);
             }
 
+            let misspelled = app.misspelled_in_view();
             let editor_view = ui
                 .scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
                     let MdEditorApp { docs, active, cursor, scroll_sync, set_selection, find, settings, .. } = app;
@@ -75,6 +76,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                         current,
                         wrap: settings.word_wrap,
                         font_size: settings.editor_font_size,
+                        misspelled: &misspelled,
                     };
                     Some(editor::show(ui, doc, cursor, input))
                 })
@@ -94,6 +96,9 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 return;
             };
             app.editor_scroll = editor_view.scroll.offset;
+            if let Some((index, pos)) = editor_view.context_click {
+                app.editor_context_click(index, pos, &misspelled);
+            }
             app.editor_viewport = editor_view.viewport_height;
             app.selection = editor_view.selection;
             if let Some(href) = &preview_view.clicked {

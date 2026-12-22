@@ -12,6 +12,7 @@ mod picker;
 mod remote;
 mod session;
 mod settings;
+mod spell;
 mod sync;
 mod text_stats;
 mod theme;

@@ -18,7 +18,6 @@ const PAD_X: f32 = 12.0;
 const INPUT_LEFT: f32 = 32.0;
 const INPUT_WIDTH: f32 = 278.0;
 const INPUT_HEIGHT: f32 = 24.0;
-const ERROR: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
 
 /// What the user asked the bar to do this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -7,7 +7,7 @@ use crate::{outline, session};
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
 use crate::sync::{Leader, Pairs};
-use crate::ui::{editor, path_bar, preview};
+use crate::ui::{editor, find_bar, path_bar, preview};
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
     egui::CentralPanel::default()
@@ -39,15 +39,43 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             }
 
             let split_x = (rect.left() + rect.width() / 2.0).round();
-            let editor_rect = Rect::from_min_max(rect.min, pos2(split_x, rect.bottom()));
+            let mut editor_rect = Rect::from_min_max(rect.min, pos2(split_x, rect.bottom()));
             let preview_rect = Rect::from_min_max(pos2(split_x + 1.0, rect.top()), rect.max);
+
+            // Find bar over the editor column (design 9a); its actions apply
+            // before the editor draws, so highlights and selection are current.
+            let mut find_action = app.find_action.take();
+            if app.find.open {
+                let bar = Rect::from_min_size(editor_rect.min, vec2(editor_rect.width(), app.find.height()));
+                let action = ui
+                    .scope_builder(UiBuilder::new().max_rect(bar).id_salt("find_bar"), |ui| {
+                        find_bar::show(ui, &mut app.find, bar)
+                    })
+                    .inner;
+                find_action = action.or(find_action);
+                editor_rect.min.y = bar.bottom();
+            }
+            if let Some(action) = find_action {
+                app.handle_find(action, ui.ctx());
+            }
+            if let (true, Some(i)) = (app.find.open, app.active) {
+                app.find.refresh(&app.docs[i]);
+            }
 
             let editor_view = ui
                 .scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
-                    let MdEditorApp { docs, active, cursor, scroll_sync, set_cursor, .. } = app;
+                    let MdEditorApp { docs, active, cursor, scroll_sync, set_selection, find, word_wrap, .. } = app;
                     let doc = active.and_then(|i| docs.get_mut(i))?;
-                    let scroll_to = scroll_sync.set_editor.take();
-                    Some(editor::show(ui, doc, cursor, scroll_to, set_cursor.take()))
+                    let (matches, current) =
+                        if find.open { (&find.matches[..], find.current) } else { (&[][..], None) };
+                    let input = editor::EditorInput {
+                        scroll_to: scroll_sync.set_editor.take(),
+                        select: set_selection.take(),
+                        matches,
+                        current,
+                        wrap: *word_wrap,
+                    };
+                    Some(editor::show(ui, doc, cursor, input))
                 })
                 .inner;
 
@@ -64,6 +92,8 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 return;
             };
             app.editor_scroll = editor_view.scroll.offset;
+            app.editor_viewport = editor_view.viewport_height;
+            app.selection = editor_view.selection;
             if let Some(href) = &preview_view.clicked {
                 app.follow_link(href);
             }

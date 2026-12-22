@@ -1,5 +1,6 @@
 pub mod banner;
 pub mod editor;
+pub mod find_bar;
 pub mod path_bar;
 pub mod preview;
 pub mod sidebar;

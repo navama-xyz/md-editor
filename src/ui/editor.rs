@@ -1,13 +1,17 @@
 //! Markdown source editor: line-number gutter, current-line highlight and light syntax colours.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align2, Frame, Galley, Margin, Rect, Shape, TextBuffer, TextEdit, TextFormat, Ui, pos2,
-    text::LayoutJob,
+    self, Align2, Color32, Frame, Galley, Margin, Rect, Shape, Stroke, StrokeKind, TextBuffer, TextEdit,
+    TextFormat, Ui, pos2,
+    text::{ByteIndex, CCursor, CCursorRange, LayoutJob},
+    text_edit::TextEditState,
 };
 
 use crate::document::Document;
+use crate::find;
 use crate::sync::PaneScroll;
 use crate::theme::*;
 
@@ -15,37 +19,84 @@ const GUTTER_WIDTH: f32 = 56.0;
 const GUTTER_GAP: f32 = 16.0;
 const MARGIN_Y: i8 = 16;
 
-/// What the editor reports for scroll sync.
+/// Search match colours (design 9a): every match, and the current one.
+const MATCH_BG: Color32 = Color32::from_rgba_premultiplied(0x30, 0x28, 0x0F, 0x33);
+const CURRENT_BG: Color32 = Color32::from_rgba_premultiplied(0x55, 0x46, 0x1B, 0x59);
+
+/// A selection to put in the editor, as char indices.
+#[derive(Clone, Copy, Debug)]
+pub struct Selection {
+    pub start: usize,
+    pub end: usize,
+    /// Move keyboard focus to the editor (not while typing in the find bar).
+    pub focus: bool,
+}
+
+/// What the editor is told this frame.
+#[derive(Default)]
+pub struct EditorInput<'a> {
+    /// Scroll offset to jump to (scroll sync, outline, search).
+    pub scroll_to: Option<f32>,
+    pub select: Option<Selection>,
+    /// Search matches to highlight (byte ranges) and which one is current.
+    pub matches: &'a [Range<usize>],
+    pub current: Option<usize>,
+    /// Word wrap (FR-14); long lines scroll sideways without it.
+    pub wrap: bool,
+}
+
+/// What the editor reports.
 pub struct EditorView {
     pub scroll: PaneScroll,
     /// Content y where each source line starts (index = 0-based line).
     pub line_tops: Vec<f32>,
     pub content_end: f32,
+    /// Height of the visible text area.
+    pub viewport_height: f32,
+    /// Selected char range (start ≤ end; equal when nothing is selected).
+    pub selection: (usize, usize),
 }
 
-/// Draws the editor; `scroll_to` and `set_cursor` move the view and cursor first
-/// (scroll sync and session restore).
-pub fn show(
-    ui: &mut Ui,
-    doc: &mut Document,
-    cursor_out: &mut usize,
-    scroll_to: Option<f32>,
-    set_cursor: Option<usize>,
-) -> EditorView {
+/// The text box's id for a file, to reach its cursor and undo history.
+pub fn text_id(doc: &Document) -> egui::Id {
+    egui::Id::unique(("editor_text", &doc.path))
+}
+
+/// Replaces the whole text as one undo step (Replace, Replace all) and puts
+/// the cursor at `cursor` (a char index).
+pub fn replace_text(ctx: &egui::Context, doc: &mut Document, text: String, cursor: usize) {
+    let id = text_id(doc);
+    let mut state = TextEditState::load(ctx, id).unwrap_or_default();
+    let before = state.cursor.char_range().unwrap_or(CCursorRange::one(CCursor::new(0)));
+    let mut undoer = state.undoer();
+    undoer.add_undo(&(before, doc.text.clone()));
+    doc.text = text;
+    doc.edited();
+    let after = CCursorRange::one(CCursor::new(cursor));
+    undoer.add_undo(&(after, doc.text.clone()));
+    state.set_undoer(undoer);
+    state.cursor.set_char_range(Some(after));
+    state.store(ctx, id);
+}
+
+/// Draws the editor (see `EditorInput`).
+pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: EditorInput) -> EditorView {
     let full_rect = ui.max_rect();
-    let text_id = egui::Id::unique(("editor_text", &doc.path));
-    if let Some(index) = set_cursor {
-        let index = index.min(doc.text.chars().count());
-        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
-        let at = egui::text::CCursor::new(index);
-        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(at)));
+    let text_id = text_id(doc);
+    if let Some(sel) = input.select {
+        let chars = doc.text.chars().count();
+        let mut state = TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
+        let range = CCursorRange::two(CCursor::new(sel.start.min(chars)), CCursor::new(sel.end.min(chars)));
+        state.cursor.set_char_range(Some(range));
         state.store(ui.ctx(), text_id);
-        ui.memory_mut(|m| m.request_focus(text_id));
-        *cursor_out = index;
+        if sel.focus {
+            ui.memory_mut(|m| m.request_focus(text_id));
+        }
+        *cursor_out = sel.end.min(chars);
     }
-    let mut area = egui::ScrollArea::vertical()
-        .id_salt(("editor_scroll", &doc.path))
-        .auto_shrink(false);
+    let mut area = if input.wrap { egui::ScrollArea::vertical() } else { egui::ScrollArea::both() };
+    area = area.id_salt(("editor_scroll", &doc.path)).auto_shrink(false);
+    let scroll_to = input.scroll_to;
     if let Some(offset) = scroll_to {
         area = area.vertical_scroll_offset(offset);
     }
@@ -57,15 +108,17 @@ pub fn show(
                 // Filled in after the text is laid out, but drawn underneath it.
                 let background = ui.painter().add(Shape::Noop);
 
+                let (matches, current, wrap) = (input.matches, input.current, input.wrap);
                 let mut layouter = |ui: &Ui, buf: &dyn TextBuffer, wrap_width: f32| {
                     let mut job = highlight(buf.as_str());
-                    job.wrap.max_width = wrap_width;
+                    mark_matches(&mut job, matches, current);
+                    job.wrap.max_width = if wrap { wrap_width } else { f32::INFINITY };
                     ui.fonts_mut(|f| f.layout_job(job))
                 };
                 let output = TextEdit::multiline(&mut doc.text)
                     .id(text_id)
-                    .frame(Frame::NONE)
-                    .margin(Margin { left: 0, right: 16, top: MARGIN_Y, bottom: MARGIN_Y })
+                    // The padding goes on the frame: egui ignores `.margin()` with a custom frame.
+                    .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 16, top: MARGIN_Y, bottom: MARGIN_Y }))
                     .desired_width(f32::INFINITY)
                     .lock_focus(true)
                     .layouter(&mut layouter)
@@ -77,6 +130,30 @@ pub fn show(
                 let cursor = output.cursor_range.map(|r| r.primary);
                 if let Some(c) = cursor {
                     *cursor_out = c.index.0;
+                }
+                let selection = output
+                    .cursor_range
+                    .map(|r| {
+                        let (a, b) = (r.primary.index.0, r.secondary.index.0);
+                        (a.min(b), a.max(b))
+                    })
+                    .unwrap_or((*cursor_out, *cursor_out));
+
+                // Outline the current search match (design 9a).
+                if let Some(range) = current.and_then(|i| matches.get(i)).filter(|r| fits(&doc.text, r)) {
+                    let start = output.galley.pos_from_cursor(CCursor::new(find::char_index(&doc.text, range.start)));
+                    let end = output.galley.pos_from_cursor(CCursor::new(find::char_index(&doc.text, range.end)));
+                    let rect = if (start.center().y - end.center().y).abs() < 1.0 {
+                        Rect::from_min_max(start.min, end.max)
+                    } else {
+                        start.with_max_x(start.min.x + 8.0)
+                    };
+                    ui.painter().rect_stroke(
+                        rect.translate(output.galley_pos.to_vec2()).expand2(egui::vec2(1.0, 0.0)),
+                        2,
+                        Stroke::new(1.0, ACCENT),
+                        StrokeKind::Inside,
+                    );
                 }
                 let active_row_y = cursor.map(|c| output.galley.pos_from_cursor(c).center().y);
 
@@ -94,11 +171,11 @@ pub fn show(
                 let line_tops = draw_line_numbers(ui, &output.galley, output.galley_pos, active_row_y);
                 let margin = f32::from(MARGIN_Y);
                 let tops: Vec<f32> = line_tops.into_iter().map(|y| y + margin).collect();
-                (tops, output.galley.size().y + 2.0 * margin)
+                (tops, output.galley.size().y + 2.0 * margin, selection)
             })
             .inner
         });
-    let (line_tops, content_end) = output.inner;
+    let (line_tops, content_end, selection) = output.inner;
     EditorView {
         scroll: PaneScroll {
             offset: output.state.clamped_offset().y,
@@ -106,7 +183,56 @@ pub fn show(
         },
         line_tops,
         content_end,
+        viewport_height: output.inner_rect.height(),
+        selection,
     }
+}
+
+/// True when `range` is a valid slice of `text` (matches can be a frame old).
+fn fits(text: &str, range: &Range<usize>) -> bool {
+    range.start <= range.end
+        && range.end <= text.len()
+        && text.is_char_boundary(range.start)
+        && text.is_char_boundary(range.end)
+}
+
+/// Gives search matches a background by splitting the job's sections at
+/// match edges. `matches` are sorted byte ranges.
+fn mark_matches(job: &mut LayoutJob, matches: &[Range<usize>], current: Option<usize>) {
+    if matches.is_empty() {
+        return;
+    }
+    let mut sections = Vec::with_capacity(job.sections.len() + matches.len() * 2);
+    let mut m = 0;
+    for section in job.sections.drain(..) {
+        let (mut start, end) = (section.byte_range.start.0, section.byte_range.end.0);
+        let mut first = true;
+        while start < end {
+            while m < matches.len() && matches[m].end <= start {
+                m += 1;
+            }
+            let (piece_end, background) = match matches.get(m) {
+                Some(r) if r.start <= start && fits(&job.text, r) => {
+                    let bg = if current == Some(m) { CURRENT_BG } else { MATCH_BG };
+                    (r.end.min(end), Some(bg))
+                }
+                Some(r) if r.start < end && job.text.is_char_boundary(r.start) => (r.start, None),
+                _ => (end, None),
+            };
+            let mut piece = section.clone();
+            piece.byte_range = ByteIndex(start)..ByteIndex(piece_end);
+            if !first {
+                piece.leading_space = 0.0;
+            }
+            if let Some(bg) = background {
+                piece.format.background = bg;
+            }
+            sections.push(piece);
+            start = piece_end;
+            first = false;
+        }
+    }
+    job.sections = sections;
 }
 
 /// The rect (galley coordinates) of the row containing `y`.
@@ -207,6 +333,41 @@ mod tests {
         let job = highlight(text);
         assert_eq!(job.text, text);
         assert_eq!(job.sections.len(), 6);
+    }
+
+    #[test]
+    fn matches_split_sections_and_keep_text() {
+        let text = "# md-editor\nan editor";
+        let mut job = highlight(text);
+        mark_matches(&mut job, &[5..11, 15..21], Some(1));
+        let pieces: Vec<(&str, Color32)> =
+            job.sections.iter().map(|s| (&text[s.byte_range.start.0..s.byte_range.end.0], s.format.background)).collect();
+        assert_eq!(
+            pieces,
+            [
+                ("# md-", Color32::TRANSPARENT),
+                ("editor", MATCH_BG),
+                ("\n", Color32::TRANSPARENT),
+                ("an ", Color32::TRANSPARENT),
+                ("editor", CURRENT_BG),
+            ]
+        );
+    }
+
+    #[test]
+    fn replace_text_is_one_undo_step() {
+        let path = crate::document::tests::temp_dir().join("a.md");
+        std::fs::write(&path, "old text").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let ctx = egui::Context::default();
+        replace_text(&ctx, &mut doc, "new text".into(), 3);
+        assert_eq!(doc.text, "new text");
+        assert!(doc.is_dirty());
+
+        let mut undoer = TextEditState::load(&ctx, text_id(&doc)).unwrap().undoer();
+        let now = (CCursorRange::one(CCursor::new(3)), "new text".to_owned());
+        let back = undoer.undo(&now).map(|(_, text)| text.clone());
+        assert_eq!(back.as_deref(), Some("old text"));
     }
 
     #[test]

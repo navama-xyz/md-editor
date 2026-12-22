@@ -15,6 +15,7 @@ use eframe::egui::{
 
 use crate::document::Document;
 use crate::markdown::{self, Block, Doc, Footnote, Inline, ListItem};
+use crate::remote::{self, RemoteImages, Status};
 use crate::sync::PaneScroll;
 use crate::theme::*;
 
@@ -35,6 +36,7 @@ pub struct PreviewState {
     waiting: Option<(u64, Instant)>,
     /// Anchor to scroll to on the next frame (heading slug or footnote id).
     pub scroll_to: Option<String>,
+    pub remote: RemoteImages,
 }
 
 impl Default for PreviewState {
@@ -46,6 +48,7 @@ impl Default for PreviewState {
             width: 0.0,
             waiting: None,
             scroll_to: None,
+            remote: RemoteImages::default(),
         }
     }
 }
@@ -186,6 +189,7 @@ struct LaidRow {
 
 struct Ctx<'a> {
     doc_path: &'a Path,
+    remote: &'a RemoteImages,
     clicked: &'a mut Option<String>,
 }
 
@@ -249,7 +253,7 @@ pub fn show(
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = ITEM_GAP;
 
-                let mut ctx = Ctx { doc_path: &document.path, clicked: &mut clicked };
+                let mut ctx = Ctx { doc_path: &document.path, remote: &state.remote, clicked: &mut clicked };
                 for (i, height) in state.heights.iter_mut().enumerate() {
                     let entry = item(&doc, i);
                     let y = ui.cursor().top() - content_top;
@@ -341,7 +345,7 @@ fn paragraph(ui: &mut Ui, ctx: &mut Ctx, inlines: &[Inline], base: Base) {
         match inline {
             Inline::Image { url, alt } => {
                 flush(ui, ctx, &mut run);
-                image(ui, ctx.doc_path, url, alt);
+                image(ui, ctx, url, alt);
             }
             other => run.push(other.clone()),
         }
@@ -660,12 +664,29 @@ fn rule(ui: &mut Ui) {
     ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, BORDER));
 }
 
-fn image(ui: &mut Ui, doc_path: &Path, url: &str, alt: &str) {
+fn image(ui: &mut Ui, ctx: &Ctx, url: &str, alt: &str) {
     let label = if alt.is_empty() { url } else { alt };
-    let Some(path) = markdown::local_image_path(url, doc_path) else {
-        // Remote images (FR-25, FR-26) are the next phase.
-        placeholder(ui, &format!("Remote images come in a later phase: {label}"), url);
-        return;
+    let path = if remote::is_remote(url) {
+        match ctx.remote.get(url, ui.ctx()) {
+            Status::Ready(path) => path,
+            Status::Loading => {
+                placeholder(ui, "Loading image…", url);
+                return;
+            }
+            Status::Failed(reason) => {
+                placeholder(ui, &format!("Couldn't load image: {label}"), url).on_hover_text(reason);
+                return;
+            }
+        }
+    } else {
+        match markdown::local_image_path(url, ctx.doc_path) {
+            Some(path) => path,
+            None => {
+                placeholder(ui, &format!("Can't show this image: {label}"), url)
+                    .on_hover_text("Only http, https and local images are supported");
+                return;
+            }
+        }
     };
     let supported = path
         .extension()
@@ -683,21 +704,25 @@ fn image(ui: &mut Ui, doc_path: &Path, url: &str, alt: &str) {
     let width = ui.available_width();
     let img = egui::Image::new(uri).fit_to_original_size(1.0).max_width(width).corner_radius(6);
     match img.load_for_size(ui.ctx(), vec2(width, f32::INFINITY)) {
-        Err(_) => placeholder(ui, &format!("Couldn't load image: {label}"), url),
+        Err(_) => {
+            placeholder(ui, &format!("Couldn't load image: {label}"), url);
+        }
         Ok(_) => {
             ui.add(img).on_hover_text(label);
         }
     }
 }
 
-/// The boxed placeholder used for images that can't be shown (design: Remote Failed).
-fn placeholder(ui: &mut Ui, message: &str, detail: &str) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
+/// The boxed placeholder for images that are loading or can't be shown
+/// (design: Remote Loading / Remote Failed).
+fn placeholder(ui: &mut Ui, message: &str, detail: &str) -> egui::Response {
+    let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
     let painter = ui.painter();
     painter.rect(r, 6, PLACEHOLDER_BG, Stroke::new(1.0, BUTTON_BORDER), StrokeKind::Inside);
     let clipped = painter.with_clip_rect(r.shrink(8.0));
     clipped.text(pos2(r.center().x, r.center().y - 8.0), Align2::CENTER_CENTER, message, ui_font(12.0), TEXT_DIM);
     clipped.text(pos2(r.center().x, r.center().y + 9.0), Align2::CENTER_CENTER, detail, ui_font(11.0), TEXT_MUTED);
+    response
 }
 
 fn footnote(ui: &mut Ui, ctx: &mut Ctx, f: &Footnote) {

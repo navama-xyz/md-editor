@@ -132,13 +132,24 @@ impl FolderTree {
         }
     }
 
-    /// Path parts from the root's name down to `path`, for the top bar.
-    pub fn breadcrumb(&self, path: &Path) -> Vec<String> {
-        let mut parts = vec![self.name()];
+    /// Path parts from the root down to `path`, each with its full path,
+    /// for the path bar: `[("my-notes", root), ("docs", root/docs), ("guide.md", …)]`.
+    pub fn breadcrumb(&self, path: &Path) -> Vec<(String, PathBuf)> {
+        let mut parts = vec![(self.name(), self.root.clone())];
         if let Ok(rel) = path.strip_prefix(&self.root) {
-            parts.extend(rel.iter().map(|p| p.to_string_lossy().into_owned()));
+            let mut full = self.root.clone();
+            for part in rel {
+                full.push(part);
+                parts.push((part.to_string_lossy().into_owned(), full.clone()));
+            }
         }
         parts
+    }
+
+    /// Expands `dir` and every folder above it up to the root.
+    pub fn reveal(&mut self, dir: &Path) {
+        let dirs: Vec<PathBuf> = dir.ancestors().map(Path::to_owned).collect();
+        self.expand(&dirs);
     }
 }
 
@@ -206,9 +217,20 @@ mod tests {
     #[test]
     fn breadcrumb_from_root() {
         let tree = FolderTree::new(PathBuf::from("/home/u/my-notes"));
-        assert_eq!(
-            tree.breadcrumb(Path::new("/home/u/my-notes/docs/guide.md")),
-            ["my-notes", "docs", "guide.md"]
-        );
+        let parts = tree.breadcrumb(Path::new("/home/u/my-notes/docs/guide.md"));
+        let names: Vec<&str> = parts.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["my-notes", "docs", "guide.md"]);
+        assert_eq!(parts[1].1, PathBuf::from("/home/u/my-notes/docs"));
+    }
+
+    #[test]
+    fn reveal_expands_the_way_down() {
+        let root = setup();
+        fs::create_dir_all(root.join("docs/deep")).unwrap();
+        let mut tree = FolderTree::new(root.clone());
+        tree.toggle(&root); // collapse the root
+        tree.reveal(&root.join("docs/deep"));
+        assert_eq!(tree.expanded(), [root.join("docs"), root.join("docs/deep")]);
+        assert!(tree.rows().iter().any(|r| r.entry.name == "deep"));
     }
 }

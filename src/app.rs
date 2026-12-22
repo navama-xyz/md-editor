@@ -9,7 +9,7 @@ use crate::document::{DiskChange, Document};
 use crate::folder::{self, FolderTree};
 use crate::markdown::{self, Doc, LinkTarget};
 use crate::outline::{self, Heading};
-use crate::picker::FolderPicker;
+use crate::picker::{Picked, Picker};
 use crate::session::{self, Recent, Session};
 use crate::sync::ScrollSync;
 use crate::watch::FolderWatcher;
@@ -17,6 +17,8 @@ use crate::ui::preview::PreviewState;
 use crate::{text_stats, theme, ui};
 
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+const OPEN_FILE: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,7 +50,7 @@ pub enum PendingChoice {
 pub struct MdEditorApp {
     pub folder: Option<FolderTree>,
     watcher: Option<FolderWatcher>,
-    picker: FolderPicker,
+    picker: Picker,
     /// The open file plus any other files with unsaved edits.
     pub docs: Vec<Document>,
     pub active: Option<usize>,
@@ -65,8 +67,8 @@ pub struct MdEditorApp {
     state_dir: Option<PathBuf>,
     /// Recently opened files, newest first (FR-08).
     pub recent: Vec<Recent>,
-    /// The top bar's Recent menu is open.
-    pub recent_open: bool,
+    /// The ☰ menu is open (design 8c).
+    pub menu_open: bool,
     /// Cursor to put in the editor on the next frame (session restore, outline jumps).
     pub set_cursor: Option<usize>,
     /// Editor scroll offset, reported by the workspace each frame.
@@ -77,6 +79,10 @@ pub struct MdEditorApp {
     pub editor_focus_line: usize,
     /// Collapsed outline sections of the open file (heading keys).
     pub outline_collapsed: HashSet<String>,
+    /// A folder to scroll into view in the Files tab on the next frame.
+    pub reveal_row: Option<PathBuf>,
+    /// A folder row to flash in the Files tab, and since when (path bar clicks).
+    pub flash_row: Option<(PathBuf, Instant)>,
     /// Headings of the parsed document they were taken from, reused until it changes.
     pub outline_cache: Option<(Arc<Doc>, Arc<Vec<Heading>>)>,
     /// Window size and state, as of the last frame.
@@ -96,7 +102,7 @@ impl MdEditorApp {
         Self {
             folder: None,
             watcher: None,
-            picker: FolderPicker::default(),
+            picker: Picker::default(),
             docs: Vec::new(),
             active: None,
             sidebar_tab: if session.outline { SidebarTab::Outline } else { SidebarTab::Files },
@@ -108,13 +114,15 @@ impl MdEditorApp {
             allow_close: false,
             state_dir,
             recent,
-            recent_open: false,
+            menu_open: false,
             set_cursor: None,
             editor_scroll: 0.0,
             editor_line_tops: Vec::new(),
             editor_focus_line: 0,
             outline_collapsed: HashSet::new(),
             outline_cache: None,
+            reveal_row: None,
+            flash_row: None,
             window: session.window,
             maximized: session.maximized,
             was_focused: true,
@@ -171,8 +179,30 @@ impl MdEditorApp {
     }
 
     pub fn open_folder_dialog(&mut self, ctx: &egui::Context) {
+        self.menu_open = false;
         if self.pending.is_none() {
-            self.picker.open(ctx);
+            self.picker.open_folder(ctx);
+        }
+    }
+
+    pub fn open_file_dialog(&mut self, ctx: &egui::Context) {
+        self.menu_open = false;
+        if self.pending.is_none() {
+            self.picker.open_file(ctx);
+        }
+    }
+
+    /// Opens a file picked with Open File: in the open folder when it is
+    /// inside it, otherwise in its own folder.
+    fn open_picked_file(&mut self, file: PathBuf, ctx: &egui::Context) {
+        let inside = self.folder.as_ref().is_some_and(|f| file.starts_with(&f.root));
+        if inside {
+            if let (Some(tree), Some(parent)) = (&mut self.folder, file.parent()) {
+                tree.reveal(parent);
+            }
+            self.open_file(&file);
+        } else if let Some(parent) = file.parent() {
+            self.set_folder(parent.to_owned(), Some(file.clone()), ctx);
         }
     }
 
@@ -182,7 +212,7 @@ impl MdEditorApp {
 
     /// Opens a file from the recent list, switching folders if needed.
     pub fn open_recent(&mut self, entry: Recent, ctx: &egui::Context) {
-        self.recent_open = false;
+        self.menu_open = false;
         if !entry.file.is_file() {
             self.recent.retain(|r| r.file != entry.file);
             self.save_recent();
@@ -365,6 +395,18 @@ impl MdEditorApp {
         self.session_changed = None;
     }
 
+    /// Shows `dir` in the Files tab: expanded, with the folders above it, and
+    /// scrolled into view (path bar clicks).
+    pub fn reveal_in_files(&mut self, dir: PathBuf) {
+        let Some(tree) = &mut self.folder else {
+            return;
+        };
+        tree.reveal(&dir);
+        self.sidebar_tab = SidebarTab::Files;
+        self.flash_row = Some((dir.clone(), Instant::now()));
+        self.reveal_row = Some(dir);
+    }
+
     /// Headings of the open file, from the preview's parse (FR-16).
     pub fn outline(&mut self) -> Option<Arc<Vec<Heading>>> {
         let path = self.active_doc()?.path.clone();
@@ -503,6 +545,10 @@ impl MdEditorApp {
     }
 
     fn handle_input(&mut self, ctx: &egui::Context) {
+        // Checked first: Ctrl+O would also match Ctrl+Shift+O.
+        if ctx.input_mut(|i| i.consume_shortcut(&OPEN_FILE)) {
+            self.open_file_dialog(ctx);
+        }
         if ctx.input_mut(|i| i.consume_shortcut(&OPEN_FOLDER)) {
             self.open_folder_dialog(ctx);
         }
@@ -510,7 +556,7 @@ impl MdEditorApp {
             self.save_active();
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.recent_open = false;
+            self.menu_open = false;
         }
         // Leaving the window saves waiting edits (FR-06).
         let focused = ctx.input(|i| i.focused);
@@ -532,8 +578,10 @@ impl MdEditorApp {
 impl eframe::App for MdEditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if let Some(root) = self.picker.poll() {
-            self.set_folder(root, None, &ctx);
+        match self.picker.poll() {
+            Some(Picked::Folder(root)) => self.set_folder(root, None, &ctx),
+            Some(Picked::File(file)) => self.open_picked_file(file, &ctx),
+            None => {}
         }
         self.handle_disk_changes();
         self.handle_input(&ctx);

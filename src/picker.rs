@@ -1,37 +1,59 @@
-//! The system "Open Folder" dialog, run on its own thread so the window keeps drawing.
+//! The system Open Folder / Open File dialogs, run on their own thread so the
+//! window keeps drawing.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui;
 
-#[derive(Default)]
-pub struct FolderPicker {
-    pending: Option<Receiver<Option<PathBuf>>>,
+/// What the user picked.
+pub enum Picked {
+    Folder(PathBuf),
+    File(PathBuf),
 }
 
-impl FolderPicker {
-    pub fn open(&mut self, ctx: &egui::Context) {
+#[derive(Default)]
+pub struct Picker {
+    pending: Option<Receiver<Option<Picked>>>,
+}
+
+impl Picker {
+    pub fn open_folder(&mut self, ctx: &egui::Context) {
+        self.run(ctx, || {
+            rfd::FileDialog::new().set_title("Open Folder").pick_folder().map(Picked::Folder)
+        });
+    }
+
+    pub fn open_file(&mut self, ctx: &egui::Context) {
+        self.run(ctx, || {
+            rfd::FileDialog::new()
+                .set_title("Open File")
+                .add_filter("Markdown", &["md", "markdown"])
+                .pick_file()
+                .map(Picked::File)
+        });
+    }
+
+    fn run(&mut self, ctx: &egui::Context, dialog: impl FnOnce() -> Option<Picked> + Send + 'static) {
         if self.pending.is_some() {
             return;
         }
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let folder = rfd::FileDialog::new().set_title("Open Folder").pick_folder();
-            let _ = tx.send(folder);
+            let _ = tx.send(dialog());
             ctx.request_repaint();
         });
         self.pending = Some(rx);
     }
 
-    /// The folder the user picked, once the dialog has closed.
-    pub fn poll(&mut self) -> Option<PathBuf> {
+    /// What the user picked, once the dialog has closed.
+    pub fn poll(&mut self) -> Option<Picked> {
         let rx = self.pending.as_ref()?;
         match rx.try_recv() {
-            Ok(folder) => {
+            Ok(picked) => {
                 self.pending = None;
-                folder
+                picked
             }
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => {

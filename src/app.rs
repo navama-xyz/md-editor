@@ -6,6 +6,7 @@ use crate::document::{DiskChange, Document};
 use crate::folder::{self, FolderTree};
 use crate::markdown::{self, LinkTarget};
 use crate::picker::FolderPicker;
+use crate::sync::ScrollSync;
 use crate::watch::FolderWatcher;
 use crate::ui::preview::PreviewState;
 use crate::{text_stats, theme, ui};
@@ -46,6 +47,7 @@ pub struct MdEditorApp {
     pub notice: Option<String>,
     pub pending: Option<Pending>,
     pub preview: PreviewState,
+    pub scroll_sync: ScrollSync,
     allow_close: bool,
 }
 
@@ -64,6 +66,7 @@ impl MdEditorApp {
             notice: None,
             pending: None,
             preview: PreviewState::default(),
+            scroll_sync: ScrollSync::default(),
             allow_close: false,
         }
     }

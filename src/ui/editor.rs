@@ -8,17 +8,30 @@ use eframe::egui::{
 };
 
 use crate::document::Document;
+use crate::sync::PaneScroll;
 use crate::theme::*;
 
 const GUTTER_WIDTH: f32 = 56.0;
 const GUTTER_GAP: f32 = 16.0;
+const MARGIN_Y: i8 = 16;
 
-pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize) {
+/// What the editor reports for scroll sync.
+pub struct EditorView {
+    pub scroll: PaneScroll,
+    /// Content y where each source line starts (index = 0-based line).
+    pub line_tops: Vec<f32>,
+    pub content_end: f32,
+}
+
+pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, scroll_to: Option<f32>) -> EditorView {
     let full_rect = ui.max_rect();
-    egui::ScrollArea::vertical()
+    let mut area = egui::ScrollArea::vertical()
         .id_salt(("editor_scroll", &doc.path))
-        .auto_shrink(false)
-        .show(ui, |ui| {
+        .auto_shrink(false);
+    if let Some(offset) = scroll_to {
+        area = area.vertical_scroll_offset(offset);
+    }
+    let output = area.show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(GUTTER_WIDTH);
@@ -34,7 +47,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize) {
                 let output = TextEdit::multiline(&mut doc.text)
                     .id_salt(("editor_text", &doc.path))
                     .frame(Frame::NONE)
-                    .margin(Margin { left: 0, right: 16, top: 16, bottom: 16 })
+                    .margin(Margin { left: 0, right: 16, top: MARGIN_Y, bottom: MARGIN_Y })
                     .desired_width(f32::INFINITY)
                     .lock_focus(true)
                     .layouter(&mut layouter)
@@ -60,9 +73,22 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize) {
                 }
                 ui.painter().set(background, Shape::Vec(shapes));
 
-                draw_line_numbers(ui, &output.galley, output.galley_pos, active_row_y);
-            });
+                let line_tops = draw_line_numbers(ui, &output.galley, output.galley_pos, active_row_y);
+                let margin = f32::from(MARGIN_Y);
+                let tops: Vec<f32> = line_tops.into_iter().map(|y| y + margin).collect();
+                (tops, output.galley.size().y + 2.0 * margin)
+            })
+            .inner
         });
+    let (line_tops, content_end) = output.inner;
+    EditorView {
+        scroll: PaneScroll {
+            offset: output.state.clamped_offset().y,
+            max_offset: output.content_size.y - output.inner_rect.height(),
+        },
+        line_tops,
+        content_end,
+    }
 }
 
 /// The rect (galley coordinates) of the row containing `y`.
@@ -75,7 +101,9 @@ fn row_at(galley: &Galley, y: f32) -> Option<Rect> {
 }
 
 /// Numbers only the first row of each line, so wrapped rows stay unnumbered.
-fn draw_line_numbers(ui: &Ui, galley: &Arc<Galley>, galley_pos: egui::Pos2, active_y: Option<f32>) {
+/// Returns the galley y of each line's first row.
+fn draw_line_numbers(ui: &Ui, galley: &Arc<Galley>, galley_pos: egui::Pos2, active_y: Option<f32>) -> Vec<f32> {
+    let mut tops = Vec::new();
     let painter = ui.painter();
     let right = galley_pos.x - GUTTER_GAP;
     let mut line = 1;
@@ -83,6 +111,7 @@ fn draw_line_numbers(ui: &Ui, galley: &Arc<Galley>, galley_pos: egui::Pos2, acti
     for row in &galley.rows {
         let rect = row.rect();
         if starts_line {
+            tops.push(rect.top());
             let active = active_y.is_some_and(|y| rect.y_range().contains(y));
             painter.text(
                 pos2(right, galley_pos.y + rect.center().y),
@@ -95,6 +124,7 @@ fn draw_line_numbers(ui: &Ui, galley: &Arc<Galley>, galley_pos: egui::Pos2, acti
         }
         starts_line = row.ends_with_newline;
     }
+    tops
 }
 
 /// Line-based colouring: headings, quotes and fenced code blocks.

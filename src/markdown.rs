@@ -65,6 +65,8 @@ pub struct Doc {
     pub blocks: Vec<Block>,
     pub footnotes: Vec<Footnote>,
     pub anchors: HashMap<String, usize>,
+    /// 0-based source line where each top-level block starts (same length as `blocks`).
+    pub block_lines: Vec<usize>,
 }
 
 impl Doc {
@@ -119,6 +121,9 @@ struct Builder {
     /// First top-level block that references each footnote number.
     footnote_refs: HashMap<usize, usize>,
     headings: Vec<(String, usize)>,
+    /// Source line of the top-level block being read, and of each finished one.
+    start_line: usize,
+    block_lines: Vec<usize>,
 }
 
 impl Builder {
@@ -138,6 +143,8 @@ impl Builder {
             footnote_numbers: HashMap::new(),
             footnote_refs: HashMap::new(),
             headings: Vec::new(),
+            start_line: 0,
+            block_lines: Vec::new(),
         }
     }
 
@@ -160,7 +167,10 @@ impl Builder {
         });
         match target {
             Some(blocks) => blocks.push(block),
-            None => self.root.push(block),
+            None => {
+                self.root.push(block);
+                self.block_lines.push(self.start_line);
+            }
         }
     }
 
@@ -451,7 +461,7 @@ impl Builder {
             anchors.insert(footnote_ref_anchor(*number), *block);
         }
 
-        Doc { blocks: self.root, footnotes, anchors }
+        Doc { blocks: self.root, footnotes, anchors, block_lines: self.block_lines }
     }
 }
 
@@ -461,7 +471,21 @@ pub fn parse(text: &str) -> Doc {
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS;
     let mut builder = Builder::new();
-    for event in Parser::new_ext(text, options) {
+    // Line numbers are counted forward as the parser's offsets move on.
+    let mut line = 0;
+    let mut counted = 0;
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        let at_top = builder.stack.is_empty()
+            && builder.inline.is_none()
+            && builder.code.is_none()
+            && builder.html.is_none();
+        let starts_block = matches!(event, Event::Start(_) | Event::Rule)
+            && !matches!(event, Event::Start(Tag::FootnoteDefinition(_)));
+        if at_top && starts_block && range.start >= counted {
+            line += text.as_bytes()[counted..range.start].iter().filter(|&&b| b == b'\n').count();
+            counted = range.start;
+            builder.start_line = line;
+        }
         builder.event(event);
     }
     builder.finish()
@@ -723,6 +747,13 @@ mod tests {
         let Block::Paragraph(p) = &doc.blocks[0] else { panic!() };
         assert!(matches!(&p[0], Inline::Text { style, .. } if style.code && style.link.is_none()));
         assert!(matches!(&p[2], Inline::Text { style, .. } if style.link.as_deref() == Some("https://c.com")));
+    }
+
+    #[test]
+    fn block_source_lines() {
+        let doc = parse("# Title\n\nPara one\nstill one\n\n- a\n- b\n\n```\ncode\n```\n\n---\n\n[^1]: note\n\nLast\n");
+        assert_eq!(doc.blocks.len(), 6);
+        assert_eq!(doc.block_lines, vec![0, 2, 5, 8, 12, 16]);
     }
 
     #[test]

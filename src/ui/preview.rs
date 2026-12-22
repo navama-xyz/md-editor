@@ -15,6 +15,7 @@ use eframe::egui::{
 
 use crate::document::Document;
 use crate::markdown::{self, Block, Doc, Footnote, Inline, ListItem};
+use crate::sync::PaneScroll;
 use crate::theme::*;
 
 const ITEM_GAP: f32 = 14.0;
@@ -118,6 +119,17 @@ impl PreviewState {
         y
     }
 
+    /// Content y of every top-level block (footnotes excluded).
+    fn block_tops(&self) -> Vec<f32> {
+        let mut y = PAD_TOP;
+        let mut tops = Vec::with_capacity(self.doc.blocks.len());
+        for i in 0..self.doc.blocks.len() {
+            tops.push(y);
+            y += self.heights[i].unwrap_or_else(|| estimate(&item(&self.doc, i))) + ITEM_GAP;
+        }
+        tops
+    }
+
     fn anchor_index(&self, anchor: &str) -> Option<usize> {
         let anchors = &self.doc.anchors;
         anchors
@@ -177,8 +189,24 @@ struct Ctx<'a> {
     clicked: &'a mut Option<String>,
 }
 
-/// Draws the preview in `rect`; returns the href of a clicked link.
-pub fn show(ui: &mut Ui, rect: Rect, state: &mut PreviewState, document: &Document) -> Option<String> {
+/// What the preview reports after drawing.
+pub struct PreviewView {
+    /// Href of a link clicked this frame.
+    pub clicked: Option<String>,
+    pub scroll: PaneScroll,
+    /// Source line and content y of each top-level block, for scroll sync.
+    pub blocks: Vec<(usize, f32)>,
+    pub content_end: f32,
+}
+
+/// Draws the preview in `rect`, scrolled to `scroll_to` if given.
+pub fn show(
+    ui: &mut Ui,
+    rect: Rect,
+    state: &mut PreviewState,
+    document: &Document,
+    scroll_to: Option<f32>,
+) -> PreviewView {
     state.update(document, ui.ctx());
     ui.painter().rect_filled(rect, 0, PREVIEW_BG);
 
@@ -190,6 +218,9 @@ pub fn show(ui: &mut Ui, rect: Rect, state: &mut PreviewState, document: &Docume
     // Jump to an anchor once every item above it has a measured height;
     // until then, draw those items (even off-screen) so they get measured.
     let mut measure_until = 0;
+    if let Some(offset) = scroll_to {
+        scroll = scroll.vertical_scroll_offset(offset);
+    }
     if let Some(anchor) = state.scroll_to.clone() {
         match state.anchor_index(&anchor) {
             Some(index) if state.heights.iter().take(index).all(Option::is_some) => {
@@ -205,7 +236,7 @@ pub fn show(ui: &mut Ui, rect: Rect, state: &mut PreviewState, document: &Docume
     }
 
     let doc = state.doc.clone();
-    scroll.show_viewport(&mut child, |ui, viewport| {
+    let output = scroll.show_viewport(&mut child, |ui, viewport| {
         let content_top = ui.min_rect().top();
         Frame::new()
             .inner_margin(Margin { left: 32, right: 32, top: PAD_TOP as i8, bottom: 40 })
@@ -235,7 +266,16 @@ pub fn show(ui: &mut Ui, rect: Rect, state: &mut PreviewState, document: &Docume
                 }
             });
     });
-    clicked
+    let blocks = doc.block_lines.iter().copied().zip(state.block_tops()).collect();
+    PreviewView {
+        clicked,
+        scroll: PaneScroll {
+            offset: output.state.clamped_offset().y,
+            max_offset: output.content_size.y - output.inner_rect.height(),
+        },
+        blocks,
+        content_end: output.content_size.y,
+    }
 }
 
 fn draw_item(ui: &mut Ui, ctx: &mut Ctx, entry: &Item) {

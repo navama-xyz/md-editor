@@ -3,6 +3,7 @@ mod document;
 mod folder;
 mod markdown;
 mod picker;
+mod sync;
 mod text_stats;
 mod theme;
 mod ui;

@@ -81,6 +81,8 @@ pub struct MdEditorApp {
     pub outline_collapsed: HashSet<String>,
     /// A folder to scroll into view in the Files tab on the next frame.
     pub reveal_row: Option<PathBuf>,
+    /// A folder row to flash in the Files tab, and since when (path bar clicks).
+    pub flash_row: Option<(PathBuf, Instant)>,
     /// Headings of the parsed document they were taken from, reused until it changes.
     pub outline_cache: Option<(Arc<Doc>, Arc<Vec<Heading>>)>,
     /// Window size and state, as of the last frame.
@@ -120,6 +122,7 @@ impl MdEditorApp {
             outline_collapsed: HashSet::new(),
             outline_cache: None,
             reveal_row: None,
+            flash_row: None,
             window: session.window,
             maximized: session.maximized,
             was_focused: true,
@@ -400,6 +403,7 @@ impl MdEditorApp {
         };
         tree.reveal(&dir);
         self.sidebar_tab = SidebarTab::Files;
+        self.flash_row = Some((dir.clone(), Instant::now()));
         self.reveal_row = Some(dir);
     }
 

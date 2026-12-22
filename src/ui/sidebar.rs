@@ -1,6 +1,7 @@
 //! Left sidebar with Files / Outline tabs.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use eframe::egui::{
     self, Align2, Frame, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2,
@@ -11,6 +12,9 @@ use crate::outline;
 use crate::theme::*;
 
 const ROW_HEIGHT: f32 = 26.0;
+/// The path bar's folder flash: held, then faded out (seconds).
+const FLASH_HOLD: f32 = 0.35;
+const FLASH_FADE: f32 = 0.9;
 const TABS_HEIGHT: f32 = 37.0;
 
 enum Click {
@@ -120,6 +124,10 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                     painter.rect_filled(Rect::from_min_size(rect.min, vec2(2.0, ROW_HEIGHT)), 0, ACCENT);
                 } else if response.hovered() {
                     painter.rect_filled(rect, 0, ACTIVE_LINE);
+                }
+                if let Some(strength) = flash_strength(app.flash_row.as_ref(), &entry.path) {
+                    painter.rect_filled(rect, 0, ACCENT.gamma_multiply(0.22 * strength));
+                    ui.ctx().request_repaint();
                 }
 
                 let indent = rect.left() + 16.0 + row.depth as f32 * 16.0;
@@ -261,6 +269,15 @@ fn outline(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
     }
 }
 
+/// How strongly to flash the row for `path` (1 → 0), or `None` when it isn't
+/// flashing: full for a moment, then fading out.
+fn flash_strength(flash: Option<&(PathBuf, Instant)>, path: &Path) -> Option<f32> {
+    let (_, since) = flash.filter(|(dir, _)| dir == path)?;
+    let t = since.elapsed().as_secs_f32();
+    let strength = if t < FLASH_HOLD { 1.0 } else { 1.0 - (t - FLASH_HOLD) / FLASH_FADE };
+    (strength > 0.0).then_some(strength)
+}
+
 fn chevron(painter: &egui::Painter, center: Pos2, open: bool) {
     let points = if open {
         vec![
@@ -276,4 +293,27 @@ fn chevron(painter: &egui::Painter, center: Pos2, open: bool) {
         ]
     };
     painter.add(Shape::convex_polygon(points, TEXT_DIM, Stroke::NONE));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn flash_holds_then_fades_out() {
+        let dir = PathBuf::from("/notes/docs");
+        let now = Instant::now();
+        let flash = (dir.clone(), now);
+        assert_eq!(flash_strength(Some(&flash), &dir), Some(1.0));
+        assert_eq!(flash_strength(Some(&flash), Path::new("/notes")), None);
+        assert_eq!(flash_strength(None, &dir), None);
+
+        let halfway = (dir.clone(), now - Duration::from_secs_f32(FLASH_HOLD + FLASH_FADE / 2.0));
+        let s = flash_strength(Some(&halfway), &dir).unwrap();
+        assert!((s - 0.5).abs() < 0.05);
+
+        let done = (dir.clone(), now - Duration::from_secs(5));
+        assert_eq!(flash_strength(Some(&done), &dir), None);
+    }
 }

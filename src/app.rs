@@ -1,11 +1,14 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
 use crate::document::{DiskChange, Document};
 use crate::folder::{self, FolderTree};
-use crate::markdown::{self, LinkTarget};
+use crate::markdown::{self, Doc, LinkTarget};
+use crate::outline::{self, Heading};
 use crate::picker::FolderPicker;
 use crate::session::{self, Recent, Session};
 use crate::sync::ScrollSync;
@@ -28,6 +31,9 @@ pub enum Pending {
     /// A folder to open, and a file in it to open next (from the recent list).
     OpenFolder(PathBuf, Option<PathBuf>),
 }
+
+/// Space left above a heading the outline jumps to.
+const JUMP_MARGIN: f32 = 12.0;
 
 /// How long the session must stay unchanged before it is written.
 const SESSION_DELAY: Duration = Duration::from_secs(2);
@@ -61,10 +67,18 @@ pub struct MdEditorApp {
     pub recent: Vec<Recent>,
     /// The top bar's Recent menu is open.
     pub recent_open: bool,
-    /// Cursor to put back in the editor on the next frame (session restore).
-    pub restore_cursor: Option<usize>,
+    /// Cursor to put in the editor on the next frame (session restore, outline jumps).
+    pub set_cursor: Option<usize>,
     /// Editor scroll offset, reported by the workspace each frame.
     pub editor_scroll: f32,
+    /// Content y of each editor line, from the last frame.
+    pub editor_line_tops: Vec<f32>,
+    /// The line whose section the outline highlights (see `outline::focus_line`).
+    pub editor_focus_line: usize,
+    /// Collapsed outline sections of the open file (heading keys).
+    pub outline_collapsed: HashSet<String>,
+    /// Headings of the parsed document they were taken from, reused until it changes.
+    pub outline_cache: Option<(Arc<Doc>, Arc<Vec<Heading>>)>,
     /// Window size and state, as of the last frame.
     window: Option<[f32; 2]>,
     maximized: bool,
@@ -85,7 +99,7 @@ impl MdEditorApp {
             picker: FolderPicker::default(),
             docs: Vec::new(),
             active: None,
-            sidebar_tab: SidebarTab::Files,
+            sidebar_tab: if session.outline { SidebarTab::Outline } else { SidebarTab::Files },
             cursor: 0,
             notice: None,
             pending: None,
@@ -95,8 +109,12 @@ impl MdEditorApp {
             state_dir,
             recent,
             recent_open: false,
-            restore_cursor: None,
+            set_cursor: None,
             editor_scroll: 0.0,
+            editor_line_tops: Vec::new(),
+            editor_focus_line: 0,
+            outline_collapsed: HashSet::new(),
+            outline_cache: None,
             window: session.window,
             maximized: session.maximized,
             was_focused: true,
@@ -118,7 +136,7 @@ impl MdEditorApp {
         if let Some(file) = session.file.as_ref().filter(|f| f.is_file() && f.starts_with(&root)) {
             self.open_file(file);
             if self.active_doc().is_some() {
-                self.restore_cursor = Some(session.cursor);
+                self.set_cursor = Some(session.cursor);
                 self.scroll_sync.set_editor = Some(session.scroll);
             }
         }
@@ -233,6 +251,9 @@ impl MdEditorApp {
         self.active = Some(index);
         self.cursor = 0;
         self.notice = None;
+        self.outline_collapsed.clear();
+        self.editor_line_tops.clear();
+        self.editor_focus_line = 0;
         // Images that failed earlier get another try (FR-26).
         self.preview.remote.forget_failures();
         if let Some(folder) = &self.folder {
@@ -304,6 +325,7 @@ impl MdEditorApp {
             scroll: if doc.is_some() { self.editor_scroll.max(0.0).round() } else { 0.0 },
             window: self.window,
             maximized: self.maximized,
+            outline: self.sidebar_tab == SidebarTab::Outline,
         }
     }
 
@@ -317,7 +339,7 @@ impl MdEditorApp {
                 self.window = Some([rect.width(), rect.height()]);
             }
         });
-        if self.restore_cursor.is_some() || self.scroll_sync.set_editor.is_some() {
+        if self.set_cursor.is_some() || self.scroll_sync.set_editor.is_some() {
             return;
         }
         let snapshot = self.snapshot();
@@ -341,6 +363,43 @@ impl MdEditorApp {
         }
         self.session_written = snapshot;
         self.session_changed = None;
+    }
+
+    /// Headings of the open file, from the preview's parse (FR-16).
+    pub fn outline(&mut self) -> Option<Arc<Vec<Heading>>> {
+        let path = self.active_doc()?.path.clone();
+        let doc = self.preview.doc_for(&path)?;
+        match &self.outline_cache {
+            Some((cached, headings)) if Arc::ptr_eq(cached, &doc) => Some(headings.clone()),
+            _ => {
+                let headings = Arc::new(outline::headings(&doc));
+                self.outline_cache = Some((doc, headings.clone()));
+                Some(headings)
+            }
+        }
+    }
+
+    /// Puts the cursor at the start of `line` (0-based) and scrolls the editor
+    /// so the line is near the top; the preview follows (outline clicks).
+    pub fn jump_to_line(&mut self, line: usize) {
+        let Some(doc) = self.active_doc() else {
+            return;
+        };
+        let mut index = 0;
+        let mut current = 0;
+        for ch in doc.text.chars() {
+            if current == line {
+                break;
+            }
+            if ch == '\n' {
+                current += 1;
+            }
+            index += 1;
+        }
+        self.set_cursor = Some(index);
+        if let Some(&y) = self.editor_line_tops.get(line) {
+            self.scroll_sync.set_editor = Some((y - JUMP_MARGIN).max(0.0));
+        }
     }
 
     /// Follows a link clicked in the preview.
@@ -490,7 +549,7 @@ impl eframe::App for MdEditorApp {
 
     fn on_exit(&mut self) {
         self.flush_saves();
-        self.restore_cursor = None;
+        self.set_cursor = None;
         self.write_session(self.snapshot());
     }
 }

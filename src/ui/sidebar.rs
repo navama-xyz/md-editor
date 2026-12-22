@@ -7,6 +7,7 @@ use eframe::egui::{
 };
 
 use crate::app::{MdEditorApp, SidebarTab};
+use crate::outline;
 use crate::theme::*;
 
 const ROW_HEIGHT: f32 = 26.0;
@@ -30,7 +31,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             ui.scope_builder(UiBuilder::new().max_rect(body).id_salt("sidebar_body"), |ui| {
                 match app.sidebar_tab {
                     SidebarTab::Files => files(ui, app, body),
-                    SidebarTab::Outline => message(ui, body, "Outline comes in a later phase."),
+                    SidebarTab::Outline => outline(ui, app, body),
                 }
             });
             ui.painter()
@@ -166,6 +167,93 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
         }
         Some(Click::Open(path)) => app.open_file(&path),
         None => {}
+    }
+}
+
+/// The Outline tab (design 7a/7b): headings nested by level, collapsible,
+/// with the section in view highlighted. A click jumps the editor there.
+fn outline(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
+    if app.active_doc().is_none() {
+        message(ui, body, "Open a file to see its outline.");
+        return;
+    }
+    let Some(headings) = app.outline() else {
+        return; // Parsed on the next frame.
+    };
+    if headings.is_empty() {
+        message(ui, body, "No headings in this file.");
+        return;
+    }
+    let rows = outline::rows(&headings, &app.outline_collapsed);
+    let current = outline::current(&headings, &rows, app.editor_focus_line);
+    let mut toggle = None;
+    let mut jump = None;
+
+    egui::ScrollArea::vertical()
+        .id_salt("outline")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(7.0);
+            let width = body.width() - 1.0;
+            for row in &rows {
+                let heading = &headings[row.index];
+                let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
+                let painter = ui.painter();
+                let active = current == Some(row.index);
+                if active {
+                    painter.rect_filled(rect, 0, ROW_ACTIVE);
+                    painter.rect_filled(Rect::from_min_size(rect.min, vec2(2.0, ROW_HEIGHT)), 0, ACCENT);
+                } else if response.hovered() {
+                    painter.rect_filled(rect, 0, ACTIVE_LINE);
+                }
+
+                let indent = rect.left() + 16.0 + row.depth as f32 * 16.0;
+                let mid_y = rect.center().y;
+                // The arrow has its own click target: it only folds the section.
+                let arrow = Rect::from_x_y_ranges((indent - 4.0)..=(indent + 10.0), rect.y_range());
+                let on_arrow = row.has_children
+                    && response.interact_pointer_pos().or(response.hover_pos()).is_some_and(|p| arrow.contains(p));
+                if row.has_children {
+                    chevron(painter, pos2(indent + 3.0, mid_y), !row.collapsed);
+                }
+                let (font, color) = match row.depth {
+                    0 => (ui_strong_font(13.0), TEXT),
+                    _ if active => (ui_font(13.0), TEXT),
+                    1 => (ui_font(13.0), TEXT_EDITOR),
+                    _ => (ui_font(13.0), TEXT_DIM),
+                };
+                let text_left = indent + 12.0;
+                let text_right = rect.right() - 12.0;
+                // One line, ending in "…" when it doesn't fit.
+                let mut job = egui::text::LayoutJob::simple_singleline(heading.text.clone(), font, color);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(text_right - text_left);
+                let galley = ui.fonts_mut(|f| f.layout_job(job));
+                let truncated = galley.elided;
+                painter.galley(pos2(text_left, mid_y - galley.size().y / 2.0), galley, color);
+
+                let response = if truncated {
+                    response.on_hover_text_at_pointer(heading.text.as_str())
+                } else {
+                    response
+                };
+                if response.clicked() {
+                    if on_arrow {
+                        toggle = Some(heading.key.clone());
+                    } else {
+                        jump = Some(heading.line);
+                    }
+                }
+            }
+        });
+
+    if let Some(key) = toggle
+        && !app.outline_collapsed.remove(&key)
+    {
+        app.outline_collapsed.insert(key);
+    }
+    if let Some(line) = jump {
+        app.jump_to_line(line);
     }
 }
 

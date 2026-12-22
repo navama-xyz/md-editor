@@ -73,6 +73,12 @@ fn item(doc: &Doc, index: usize) -> Item<'_> {
 }
 
 impl PreviewState {
+    /// The parsed document, if it belongs to the file at `path`
+    /// (it is updated while the preview draws, so it can be a frame behind).
+    pub fn doc_for(&self, path: &Path) -> Option<Arc<Doc>> {
+        self.key.as_ref().is_some_and(|(p, _)| p == path).then(|| self.doc.clone())
+    }
+
     fn update(&mut self, doc: &Document, ctx: &egui::Context) {
         let key = (doc.path.clone(), doc.revision());
         if self.key.as_ref() == Some(&key) {

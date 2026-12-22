@@ -7,6 +7,7 @@ use eframe::egui::{
 };
 
 use crate::app::MdEditorApp;
+use crate::editing::{Format, ListKind};
 use crate::session::{self, Recent};
 use crate::theme::{self, *};
 
@@ -16,6 +17,7 @@ enum Tool {
         tip: &'static str,
         width: f32,
         style: Glyph,
+        format: Format,
     },
     Separator,
 }
@@ -28,20 +30,20 @@ enum Glyph {
     Mono,
 }
 
-/// Formatting buttons. They have no action yet: editing commands come in a later phase.
+/// Formatting buttons (FR-17); the tooltips name their shortcuts (FR-19).
 const TOOLBAR: &[Tool] = &[
-    Tool::Button { label: "H", tip: "Heading", width: 28.0, style: Glyph::Bold },
-    Tool::Button { label: "B", tip: "Bold", width: 28.0, style: Glyph::Bold },
-    Tool::Button { label: "I", tip: "Italic", width: 28.0, style: Glyph::Italic },
-    Tool::Button { label: "S", tip: "Strikethrough", width: 28.0, style: Glyph::Regular },
+    Tool::Button { label: "H", tip: "Heading (Ctrl+1…6, Ctrl+0 to remove)", width: 28.0, style: Glyph::Bold, format: Format::CycleHeading },
+    Tool::Button { label: "B", tip: "Bold (Ctrl+B)", width: 28.0, style: Glyph::Bold, format: Format::Bold },
+    Tool::Button { label: "I", tip: "Italic (Ctrl+I)", width: 28.0, style: Glyph::Italic, format: Format::Italic },
+    Tool::Button { label: "S", tip: "Strikethrough (Ctrl+Shift+X)", width: 28.0, style: Glyph::Regular, format: Format::Strike },
     Tool::Separator,
-    Tool::Button { label: "•", tip: "Bullet list", width: 28.0, style: Glyph::Bold },
-    Tool::Button { label: "1.", tip: "Numbered list", width: 28.0, style: Glyph::Regular },
-    Tool::Button { label: "[x]", tip: "Task list", width: 32.0, style: Glyph::Mono },
+    Tool::Button { label: "•", tip: "Bullet list (Ctrl+Shift+8)", width: 28.0, style: Glyph::Bold, format: Format::List(ListKind::Bullet) },
+    Tool::Button { label: "1.", tip: "Numbered list (Ctrl+Shift+7)", width: 28.0, style: Glyph::Regular, format: Format::List(ListKind::Numbered) },
+    Tool::Button { label: "[x]", tip: "Task list (Ctrl+Shift+9)", width: 32.0, style: Glyph::Mono, format: Format::List(ListKind::Task) },
     Tool::Separator,
-    Tool::Button { label: "</>", tip: "Code", width: 32.0, style: Glyph::Mono },
-    Tool::Button { label: "[]()", tip: "Link", width: 36.0, style: Glyph::Mono },
-    Tool::Button { label: "![]", tip: "Image", width: 32.0, style: Glyph::Mono },
+    Tool::Button { label: "</>", tip: "Code (Ctrl+E)", width: 32.0, style: Glyph::Mono, format: Format::Code },
+    Tool::Button { label: "[]()", tip: "Link (Ctrl+K)", width: 36.0, style: Glyph::Mono, format: Format::Link },
+    Tool::Button { label: "![]", tip: "Image", width: 32.0, style: Glyph::Mono, format: Format::Image },
 ];
 
 /// Where the toolbar starts, from the bar's left edge: just past the divider
@@ -138,7 +140,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                     x += SEPARATOR_WIDTH;
                 }
                 for tool in group {
-                    let Tool::Button { label, tip, width, style } = tool else { continue };
+                    let Tool::Button { label, tip, width, style, format } = tool else { continue };
                     let r = Rect::from_min_size(pos2(x, mid_y - 14.0), vec2(*width, 28.0));
                     let sense = if enabled { Sense::click() } else { Sense::hover() };
                     let response = ui
@@ -151,6 +153,9 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                         TEXT_DIM
                     };
                     draw_glyph(ui, &painter, r, label, *style, dim(color));
+                    if response.clicked() {
+                        app.format(*format, ui.ctx());
+                    }
                     x += width + BUTTON_GAP;
                 }
             }

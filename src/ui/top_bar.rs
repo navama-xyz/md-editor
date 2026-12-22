@@ -222,6 +222,7 @@ enum MenuAction {
     Find,
     Replace,
     Export,
+    Settings,
 }
 
 fn menu_frame() -> Frame {
@@ -325,6 +326,14 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
                 if r.clicked() {
                     action = Some(MenuAction::Export);
                 }
+                divider(ui);
+                let r = menu_item(ui, "Settings…", Some("Ctrl+,"), true);
+                if r.hovered() {
+                    submenu = false;
+                }
+                if r.clicked() {
+                    action = Some(MenuAction::Settings);
+                }
             });
         });
 
@@ -374,6 +383,7 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
         Some(MenuAction::OpenFile) => app.open_file_dialog(&ctx),
         Some(MenuAction::OpenFolder) => app.open_folder_dialog(&ctx),
         Some(MenuAction::Recent(entry)) => app.open_recent(entry, &ctx),
+        Some(MenuAction::Settings) => app.open_settings(),
         Some(MenuAction::Find) => app.open_find(false),
         Some(MenuAction::Replace) => app.open_find(true),
         Some(MenuAction::Export) => {

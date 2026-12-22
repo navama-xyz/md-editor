@@ -15,6 +15,7 @@ use crate::find;
 use crate::sync::PaneScroll;
 use crate::theme::*;
 
+/// Line number gutter at the default 13 pt; it grows with bigger fonts.
 const GUTTER_WIDTH: f32 = 56.0;
 const GUTTER_GAP: f32 = 16.0;
 const MARGIN_Y: i8 = 16;
@@ -43,6 +44,8 @@ pub struct EditorInput<'a> {
     pub current: Option<usize>,
     /// Word wrap (FR-14); long lines scroll sideways without it.
     pub wrap: bool,
+    /// Font size in points (FR-24).
+    pub font_size: f32,
 }
 
 /// What the editor reports.
@@ -103,14 +106,15 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
     let output = area.show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add_space(GUTTER_WIDTH);
+                let font_size = input.font_size;
+                ui.add_space(gutter_width(font_size));
 
                 // Filled in after the text is laid out, but drawn underneath it.
                 let background = ui.painter().add(Shape::Noop);
 
                 let (matches, current, wrap) = (input.matches, input.current, input.wrap);
                 let mut layouter = |ui: &Ui, buf: &dyn TextBuffer, wrap_width: f32| {
-                    let mut job = highlight(buf.as_str());
+                    let mut job = highlight(buf.as_str(), font_size);
                     mark_matches(&mut job, matches, current);
                     job.wrap.max_width = if wrap { wrap_width } else { f32::INFINITY };
                     ui.fonts_mut(|f| f.layout_job(job))
@@ -168,7 +172,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                 }
                 ui.painter().set(background, Shape::Vec(shapes));
 
-                let line_tops = draw_line_numbers(ui, &output.galley, output.galley_pos, active_row_y);
+                let line_tops = draw_line_numbers(ui, &output.galley, output.galley_pos, active_row_y, font_size);
                 let margin = f32::from(MARGIN_Y);
                 let tops: Vec<f32> = line_tops.into_iter().map(|y| y + margin).collect();
                 (tops, output.galley.size().y + 2.0 * margin, selection)
@@ -246,7 +250,17 @@ fn row_at(galley: &Galley, y: f32) -> Option<Rect> {
 
 /// Numbers only the first row of each line, so wrapped rows stay unnumbered.
 /// Returns the galley y of each line's first row.
-fn draw_line_numbers(ui: &Ui, galley: &Arc<Galley>, galley_pos: egui::Pos2, active_y: Option<f32>) -> Vec<f32> {
+fn gutter_width(font_size: f32) -> f32 {
+    (font_size * 4.3).round().max(GUTTER_WIDTH)
+}
+
+fn draw_line_numbers(
+    ui: &Ui,
+    galley: &Arc<Galley>,
+    galley_pos: egui::Pos2,
+    active_y: Option<f32>,
+    font_size: f32,
+) -> Vec<f32> {
     let mut tops = Vec::new();
     let painter = ui.painter();
     let right = galley_pos.x - GUTTER_GAP;
@@ -261,7 +275,7 @@ fn draw_line_numbers(ui: &Ui, galley: &Arc<Galley>, galley_pos: egui::Pos2, acti
                 pos2(right, galley_pos.y + rect.center().y),
                 Align2::RIGHT_CENTER,
                 line,
-                mono_font(12.0),
+                editor_font(font_size - 1.0),
                 if active { TEXT_DIM } else { LINE_NUMBER },
             );
             line += 1;
@@ -271,23 +285,24 @@ fn draw_line_numbers(ui: &Ui, galley: &Arc<Galley>, galley_pos: egui::Pos2, acti
     tops
 }
 
-/// Line-based colouring: headings, quotes and fenced code blocks.
-pub fn highlight(text: &str) -> LayoutJob {
+/// Line-based colouring (headings, quotes, fenced code) at `size` points.
+pub fn highlight(text: &str, size: f32) -> LayoutJob {
+    let line_height = (size * 1.7).round();
     let mut job = LayoutJob::default();
     let mut in_code = false;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
         let (font_id, color) = if trimmed.starts_with("```") {
             in_code = !in_code;
-            (mono_font(EDITOR_FONT_SIZE), TEXT_MUTED)
+            (editor_font(size), TEXT_MUTED)
         } else if in_code {
-            (mono_font(EDITOR_FONT_SIZE), TEXT_CODE)
+            (editor_font(size), TEXT_CODE)
         } else if is_heading(trimmed) {
-            (mono_bold_font(EDITOR_FONT_SIZE), ACCENT)
+            (editor_bold_font(size), ACCENT)
         } else if trimmed.starts_with('>') {
-            (mono_font(EDITOR_FONT_SIZE), TEXT_DIM)
+            (editor_font(size), TEXT_DIM)
         } else {
-            (mono_font(EDITOR_FONT_SIZE), TEXT_EDITOR)
+            (editor_font(size), TEXT_EDITOR)
         };
         job.append(
             line,
@@ -295,7 +310,7 @@ pub fn highlight(text: &str) -> LayoutJob {
             TextFormat {
                 font_id,
                 color,
-                line_height: Some(EDITOR_LINE_HEIGHT),
+                line_height: Some(line_height),
                 ..Default::default()
             },
         );
@@ -330,7 +345,7 @@ mod tests {
     #[test]
     fn highlight_keeps_all_text() {
         let text = "# a\n```\ncode\n```\n> q\nend";
-        let job = highlight(text);
+        let job = highlight(text, 13.0);
         assert_eq!(job.text, text);
         assert_eq!(job.sections.len(), 6);
     }
@@ -338,7 +353,7 @@ mod tests {
     #[test]
     fn matches_split_sections_and_keep_text() {
         let text = "# md-editor\nan editor";
-        let mut job = highlight(text);
+        let mut job = highlight(text, 13.0);
         mark_matches(&mut job, &[5..11, 15..21], Some(1));
         let pieces: Vec<(&str, Color32)> =
             job.sections.iter().map(|s| (&text[s.byte_range.start.0..s.byte_range.end.0], s.format.background)).collect();
@@ -372,7 +387,7 @@ mod tests {
 
     #[test]
     fn code_block_is_not_a_heading() {
-        let job = highlight("```\n# not heading\n```\n");
+        let job = highlight("```\n# not heading\n```\n", 13.0);
         assert_eq!(job.sections[1].format.color, TEXT_CODE);
     }
 }

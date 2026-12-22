@@ -1394,6 +1394,7 @@ dependencies = [
 [[package]]
 name = "md2docx"
 version = "0.1.0"
+source = "git+ssh://git@github.com/zukigit/shared-libs-rust.git?rev=535d951#535d951ffa55ab208168923e867207e5f74e010d"
 dependencies = [
  "flate2",
  "pulldown-cmark",

@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-md2docx = { path = "crates/md2docx" }
+# From github.com/zukigit/shared-libs-rust (a workspace of shared libraries).
+md2docx = { git = "ssh://git@github.com/zukigit/shared-libs-rust.git", rev = "535d951" }
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "wayland", "x11", "clipboard"] }
 egui_extras = { version = "0.38.1", default-features = false, features = ["file", "image"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
@@ -15,6 +16,3 @@ regex-lite = "0.1.9"
 rfd = "0.18.0"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
-
-[workspace]
-members = ["crates/md2docx"]

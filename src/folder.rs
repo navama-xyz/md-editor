@@ -82,6 +82,22 @@ impl FolderTree {
         }
     }
 
+    /// Expanded folders below the root, sorted (for the session file).
+    pub fn expanded(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = self.expanded.iter().filter(|d| **d != self.root).cloned().collect();
+        dirs.sort();
+        dirs
+    }
+
+    /// Expands these folders, skipping any outside the root or no longer there.
+    pub fn expand(&mut self, dirs: &[PathBuf]) {
+        for dir in dirs {
+            if dir.starts_with(&self.root) && dir.is_dir() {
+                self.expanded.insert(dir.clone());
+            }
+        }
+    }
+
     /// Forget listed folders so they are read again (after changes on disk).
     pub fn refresh(&mut self) {
         self.cache.clear();

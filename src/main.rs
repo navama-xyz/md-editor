@@ -4,6 +4,7 @@ mod folder;
 mod markdown;
 mod picker;
 mod remote;
+mod session;
 mod sync;
 mod text_stats;
 mod theme;
@@ -13,11 +14,14 @@ mod watch;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    let state_dir = session::state_dir();
+    let session = state_dir.as_deref().map(session::Session::load).unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("md-editor")
             .with_app_id("md-editor")
-            .with_inner_size([1280.0, 800.0])
+            .with_inner_size(session.window.unwrap_or([1280.0, 800.0]))
+            .with_maximized(session.maximized)
             .with_min_inner_size([800.0, 500.0]),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
@@ -26,12 +30,11 @@ fn main() -> eframe::Result {
         "md-editor",
         options,
         Box::new(|cc| {
-            let mut app = app::MdEditorApp::new(cc);
-            // `md-editor <folder>` opens that folder right away.
-            if let Some(dir) = std::env::args_os().nth(1).map(std::path::PathBuf::from)
-                && dir.is_dir()
-            {
-                app.open_folder(dir, &cc.egui_ctx);
+            let mut app = app::MdEditorApp::new(cc, state_dir, session.clone());
+            // `md-editor <folder>` opens that folder instead of the last session.
+            match std::env::args_os().nth(1).map(std::path::PathBuf::from) {
+                Some(dir) if dir.is_dir() => app.open_folder(dir, &cc.egui_ctx),
+                _ => app.restore(&session, &cc.egui_ctx),
             }
             Ok(Box::new(app))
         }),

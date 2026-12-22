@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
@@ -6,6 +7,7 @@ use crate::document::{DiskChange, Document};
 use crate::folder::{self, FolderTree};
 use crate::markdown::{self, LinkTarget};
 use crate::picker::FolderPicker;
+use crate::session::{self, Recent, Session};
 use crate::sync::ScrollSync;
 use crate::watch::FolderWatcher;
 use crate::ui::preview::PreviewState;
@@ -23,8 +25,12 @@ pub enum SidebarTab {
 /// Something waiting for the user to decide about unsaved changes.
 pub enum Pending {
     Quit,
-    OpenFolder(PathBuf),
+    /// A folder to open, and a file in it to open next (from the recent list).
+    OpenFolder(PathBuf, Option<PathBuf>),
 }
+
+/// How long the session must stay unchanged before it is written.
+const SESSION_DELAY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy)]
 pub enum PendingChoice {
@@ -49,12 +55,30 @@ pub struct MdEditorApp {
     pub preview: PreviewState,
     pub scroll_sync: ScrollSync,
     allow_close: bool,
+    /// Where the session and recent files are kept; `None` disables both.
+    state_dir: Option<PathBuf>,
+    /// Recently opened files, newest first (FR-08).
+    pub recent: Vec<Recent>,
+    /// The top bar's Recent menu is open.
+    pub recent_open: bool,
+    /// Cursor to put back in the editor on the next frame (session restore).
+    pub restore_cursor: Option<usize>,
+    /// Editor scroll offset, reported by the workspace each frame.
+    pub editor_scroll: f32,
+    /// Window size and state, as of the last frame.
+    window: Option<[f32; 2]>,
+    maximized: bool,
+    was_focused: bool,
+    /// The session as last written, and since when it differs from that.
+    session_written: Session,
+    session_changed: Option<Instant>,
 }
 
 impl MdEditorApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, state_dir: Option<PathBuf>, session: Session) -> Self {
         theme::apply(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
+        let recent = state_dir.as_deref().map(session::load_recent).unwrap_or_default();
         Self {
             folder: None,
             watcher: None,
@@ -68,6 +92,35 @@ impl MdEditorApp {
             preview: PreviewState::default(),
             scroll_sync: ScrollSync::default(),
             allow_close: false,
+            state_dir,
+            recent,
+            recent_open: false,
+            restore_cursor: None,
+            editor_scroll: 0.0,
+            window: session.window,
+            maximized: session.maximized,
+            was_focused: true,
+            session_written: session,
+            session_changed: None,
+        }
+    }
+
+    /// Reopens the folder and file from the last session (FR-07).
+    /// Anything that no longer exists is skipped.
+    pub fn restore(&mut self, session: &Session, ctx: &egui::Context) {
+        let Some(root) = session.folder.clone().filter(|f| f.is_dir()) else {
+            return;
+        };
+        self.set_folder(root.clone(), None, ctx);
+        if let Some(tree) = &mut self.folder {
+            tree.expand(&session.expanded);
+        }
+        if let Some(file) = session.file.as_ref().filter(|f| f.is_file() && f.starts_with(&root)) {
+            self.open_file(file);
+            if self.active_doc().is_some() {
+                self.restore_cursor = Some(session.cursor);
+                self.scroll_sync.set_editor = Some(session.scroll);
+            }
         }
     }
 
@@ -106,12 +159,29 @@ impl MdEditorApp {
     }
 
     pub fn open_folder(&mut self, root: PathBuf, ctx: &egui::Context) {
-        self.set_folder(root, ctx);
+        self.set_folder(root, None, ctx);
     }
 
-    fn set_folder(&mut self, root: PathBuf, ctx: &egui::Context) {
+    /// Opens a file from the recent list, switching folders if needed.
+    pub fn open_recent(&mut self, entry: Recent, ctx: &egui::Context) {
+        self.recent_open = false;
+        if !entry.file.is_file() {
+            self.recent.retain(|r| r.file != entry.file);
+            self.save_recent();
+            self.notice = Some(format!("{} no longer exists", entry.file.display()));
+            return;
+        }
+        if self.folder.as_ref().is_some_and(|f| f.root == entry.folder) {
+            self.open_file(&entry.file);
+        } else {
+            self.set_folder(entry.folder, Some(entry.file), ctx);
+        }
+    }
+
+    fn set_folder(&mut self, root: PathBuf, then_open: Option<PathBuf>, ctx: &egui::Context) {
+        self.flush_saves();
         if self.dirty_count() > 0 {
-            self.pending = Some(Pending::OpenFolder(root));
+            self.pending = Some(Pending::OpenFolder(root, then_open));
             return;
         }
         self.docs.clear();
@@ -126,11 +196,23 @@ impl MdEditorApp {
             }
         };
         self.folder = Some(FolderTree::new(root));
+        if let Some(file) = then_open {
+            // Show the file's folders expanded in the sidebar.
+            if let (Some(tree), Some(parent)) = (&mut self.folder, file.parent()) {
+                let dirs: Vec<PathBuf> = parent.ancestors().map(Path::to_owned).collect();
+                tree.expand(&dirs);
+            }
+            self.open_file(&file);
+        }
     }
 
     pub fn open_file(&mut self, path: &Path) {
         if self.active_doc().is_some_and(|d| d.path == path) {
             return;
+        }
+        // Switching files saves the one being left (FR-06).
+        if let Some(i) = self.active {
+            self.autosave_doc(i);
         }
         // Keep only files with unsaved edits besides the one being opened.
         self.docs.retain(|d| d.is_dirty() || d.path == path);
@@ -153,6 +235,112 @@ impl MdEditorApp {
         self.notice = None;
         // Images that failed earlier get another try (FR-26).
         self.preview.remote.forget_failures();
+        if let Some(folder) = &self.folder {
+            let entry = Recent { folder: folder.root.clone(), file: path.to_owned() };
+            session::add_recent(&mut self.recent, entry);
+            self.save_recent();
+        }
+    }
+
+    fn save_recent(&mut self) {
+        if let Some(dir) = &self.state_dir
+            && let Err(e) = session::save_recent(dir, &self.recent)
+        {
+            self.notice = Some(format!("Can't save the recent files list: {e}"));
+        }
+    }
+
+    /// Saves document `i` if it has edits waiting for autosave.
+    /// A failed save is shown and not retried until the next edit.
+    fn autosave_doc(&mut self, i: usize) {
+        let Some(doc) = self.docs.get_mut(i).filter(|d| d.autosave_at().is_some()) else {
+            return;
+        };
+        match doc.save() {
+            Ok(()) => {
+                if self.notice.as_deref().is_some_and(|n| n.starts_with("Can't save")) {
+                    self.notice = None;
+                }
+            }
+            Err(e) => {
+                doc.cancel_autosave();
+                self.notice = Some(format!("Can't save {}: {e}", doc.file_name()));
+            }
+        }
+    }
+
+    /// Saves every file with edits waiting, now (file switch, focus loss, quit).
+    /// Files in conflict with the disk, or deleted outside the app, are left alone.
+    fn flush_saves(&mut self) {
+        for i in 0..self.docs.len() {
+            self.autosave_doc(i);
+        }
+    }
+
+    /// Saves files whose autosave time has come, and wakes up for the next one.
+    fn autosave(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        let mut next: Option<Instant> = None;
+        for i in 0..self.docs.len() {
+            match self.docs[i].autosave_at() {
+                Some(at) if at <= now => self.autosave_doc(i),
+                Some(at) => next = Some(next.map_or(at, |n| n.min(at))),
+                None => {}
+            }
+        }
+        if let Some(at) = next {
+            ctx.request_repaint_after(at - now);
+        }
+    }
+
+    /// The session as it stands now.
+    fn snapshot(&self) -> Session {
+        let doc = self.active_doc();
+        Session {
+            folder: self.folder.as_ref().map(|f| f.root.clone()),
+            expanded: self.folder.as_ref().map(FolderTree::expanded).unwrap_or_default(),
+            file: doc.map(|d| d.path.clone()),
+            cursor: if doc.is_some() { self.cursor } else { 0 },
+            scroll: if doc.is_some() { self.editor_scroll.max(0.0).round() } else { 0.0 },
+            window: self.window,
+            maximized: self.maximized,
+        }
+    }
+
+    /// Writes the session once it has been stable for a moment (FR-07).
+    fn track_session(&mut self, ctx: &egui::Context) {
+        ctx.input(|i| {
+            let viewport = i.viewport();
+            self.maximized = viewport.maximized.unwrap_or(false);
+            // Keep the normal size while maximized, so it comes back unmaximized.
+            if !self.maximized && let Some(rect) = viewport.inner_rect {
+                self.window = Some([rect.width(), rect.height()]);
+            }
+        });
+        if self.restore_cursor.is_some() || self.scroll_sync.set_editor.is_some() {
+            return;
+        }
+        let snapshot = self.snapshot();
+        if snapshot == self.session_written {
+            self.session_changed = None;
+            return;
+        }
+        let since = *self.session_changed.get_or_insert_with(Instant::now);
+        let wait = SESSION_DELAY.saturating_sub(since.elapsed());
+        if wait.is_zero() {
+            self.write_session(snapshot);
+        } else {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
+    fn write_session(&mut self, snapshot: Session) {
+        if let Some(dir) = &self.state_dir {
+            // Losing the session is harmless, so a failed write isn't reported.
+            let _ = snapshot.save(dir);
+        }
+        self.session_written = snapshot;
+        self.session_changed = None;
     }
 
     /// Follows a link clicked in the preview.
@@ -227,9 +415,9 @@ impl MdEditorApp {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            Pending::OpenFolder(root) => {
+            Pending::OpenFolder(root, file) => {
                 self.docs.clear();
-                self.set_folder(root, ctx);
+                self.set_folder(root, file, ctx);
             }
         }
     }
@@ -262,9 +450,22 @@ impl MdEditorApp {
         if ctx.input_mut(|i| i.consume_shortcut(&SAVE)) {
             self.save_active();
         }
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.dirty_count() > 0 {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.pending = Some(Pending::Quit);
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.recent_open = false;
+        }
+        // Leaving the window saves waiting edits (FR-06).
+        let focused = ctx.input(|i| i.focused);
+        if self.was_focused && !focused {
+            self.flush_saves();
+        }
+        self.was_focused = focused;
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
+            self.flush_saves();
+            // Only files that couldn't be saved need a decision.
+            if self.dirty_count() > 0 {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.pending = Some(Pending::Quit);
+            }
         }
     }
 }
@@ -273,7 +474,7 @@ impl eframe::App for MdEditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if let Some(root) = self.picker.poll() {
-            self.set_folder(root, &ctx);
+            self.set_folder(root, None, &ctx);
         }
         self.handle_disk_changes();
         self.handle_input(&ctx);
@@ -282,5 +483,14 @@ impl eframe::App for MdEditorApp {
         ui::status_bar::show(ui, self);
         ui::sidebar::show(ui, self);
         ui::workspace::show(ui, self);
+
+        self.autosave(&ctx);
+        self.track_session(&ctx);
+    }
+
+    fn on_exit(&mut self) {
+        self.flush_saves();
+        self.restore_cursor = None;
+        self.write_session(self.snapshot());
     }
 }

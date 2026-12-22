@@ -20,7 +20,10 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 Some((ACCENT, notice.clone()))
             } else {
                 app.active_doc().map(|doc| {
-                    if doc.is_dirty() {
+                    if doc.autosave_at().is_some() {
+                        // Autosave will take care of it in a moment (FR-06).
+                        (ACCENT, "Unsaved changes".to_owned())
+                    } else if doc.is_dirty() {
                         (ACCENT, "Unsaved changes · Ctrl+S to save".to_owned())
                     } else {
                         (TEXT_MUTED, "Saved".to_owned())

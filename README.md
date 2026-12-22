@@ -31,7 +31,48 @@ A lightweight, minimal Markdown editor for Linux, written in Rust with
 - Small and quick: about 55 MB of memory when idle and a first frame in about
   0.1–0.15 s on a typical laptop.
 
-## Building
+## Installing
+
+md-editor is installed from an `.rpm` on Red Hat Enterprise Linux 9 and later,
+AlmaLinux, Rocky Linux, CentOS Stream 9 and later, and Fedora (x86_64):
+
+```sh
+sudo dnf install ./md-editor-0.1.0-linux-x86_64.rpm
+```
+
+It then appears in the applications menu as **md-editor**.
+
+### Building the .rpm
+
+Only Podman or Docker is needed; Rust and the rpm tools run in containers. From
+the repository:
+
+```sh
+scripts/build-rpm.sh
+```
+
+This writes `dist/md-editor-<version>-linux-x86_64.rpm`, the version coming
+from `Cargo.toml`. The first run downloads the container images and compiles
+everything, so it takes a few minutes. The script uses Podman when it is
+installed, otherwise Docker; set `CONTAINER_ENGINE=docker` to choose.
+
+The same two steps by hand (replace `podman` with `docker` if you like; with
+Docker add `-e HOST_UID=$(id -u) -e HOST_GID=$(id -g)` to the `run` commands
+so the files belong to you):
+
+```sh
+# 1. Compile the binary on AlmaLinux 9 → dist/md-editor
+podman build -t md-editor-build -f dockerfiles/build.Dockerfile dockerfiles
+podman run --rm -v "$PWD":/src:z md-editor-build
+
+# 2. Package it → dist/md-editor-<version>-linux-x86_64.rpm
+podman build -t md-editor-rpm -f dockerfiles/rpm.Dockerfile dockerfiles
+podman run --rm -v "$PWD":/src:z md-editor-rpm
+```
+
+The binary is compiled on AlmaLinux 9 so that it runs on every system above.
+
+## Building from source
 
 md-editor runs on Linux (Wayland or X11) and needs Rust 1.95 or newer (egui
 0.38's minimum).
@@ -39,7 +80,7 @@ md-editor runs on Linux (Wayland or X11) and needs Rust 1.95 or newer (egui
 On Fedora:
 
 ```sh
-sudo dnf install rust cargo openssl-devel pkgconf-pkg-config fontconfig
+sudo dnf install rust cargo fontconfig
 git clone https://github.com/zukigit/md-editor.git
 cd md-editor
 cargo run --release

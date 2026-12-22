@@ -109,6 +109,10 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
             for row in &rows {
                 let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
                 let entry = &row.entry;
+                if app.reveal_row.as_ref() == Some(&entry.path) {
+                    ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                    app.reveal_row = None;
+                }
                 let painter = ui.painter();
                 let active = !entry.is_dir && active_path.as_ref() == Some(&entry.path);
                 if active {

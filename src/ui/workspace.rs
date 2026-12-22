@@ -7,7 +7,7 @@ use crate::{outline, session};
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
 use crate::sync::{Leader, Pairs};
-use crate::ui::{editor, preview};
+use crate::ui::{editor, path_bar, preview};
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
     egui::CentralPanel::default()
@@ -21,6 +21,11 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             if app.folder.is_none() {
                 welcome(ui, app, rect);
                 return;
+            }
+            if app.active_doc().is_some() {
+                let bar = Rect::from_min_size(rect.min, vec2(rect.width(), path_bar::HEIGHT));
+                path_bar::show(ui, app, bar);
+                rect.min.y += path_bar::HEIGHT;
             }
             if app.active_doc().is_none() {
                 ui.painter().text(
@@ -198,7 +203,7 @@ fn welcome(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     painter.text(
         pos2(cx, top + 202.0),
         Align2::CENTER_CENTER,
-        "or press Ctrl+O",
+        "Ctrl+O opens a folder · Ctrl+Shift+O opens a file",
         ui_font(11.0),
         TEXT_MUTED,
     );

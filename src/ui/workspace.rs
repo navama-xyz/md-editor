@@ -5,6 +5,7 @@ use eframe::egui::{self, Align2, Frame, Rect, Sense, Stroke, Ui, UiBuilder, pos2
 use crate::app::{MdEditorApp, Pending, PendingChoice};
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
+use crate::sync::{Leader, Pairs};
 use crate::ui::{editor, preview};
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
@@ -35,26 +36,70 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             let editor_rect = Rect::from_min_max(rect.min, pos2(split_x, rect.bottom()));
             let preview_rect = Rect::from_min_max(pos2(split_x + 1.0, rect.top()), rect.max);
 
-            ui.scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
-                let MdEditorApp { docs, active, cursor, .. } = app;
-                if let Some(doc) = active.and_then(|i| docs.get_mut(i)) {
-                    editor::show(ui, doc, cursor);
-                }
-            });
+            let editor_view = ui
+                .scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
+                    let MdEditorApp { docs, active, cursor, scroll_sync, .. } = app;
+                    let doc = active.and_then(|i| docs.get_mut(i))?;
+                    Some(editor::show(ui, doc, cursor, scroll_sync.set_editor.take()))
+                })
+                .inner;
 
             ui.painter()
                 .vline(split_x + 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
-            let clicked = {
-                let MdEditorApp { docs, active, preview, .. } = app;
-                match active.and_then(|i| docs.get(i)) {
-                    Some(doc) => preview::show(ui, preview_rect, preview, doc),
-                    None => None,
-                }
+            let preview_view = {
+                let MdEditorApp { docs, active, preview, scroll_sync, .. } = app;
+                active.and_then(|i| docs.get(i)).map(|doc| {
+                    preview::show(ui, preview_rect, preview, doc, scroll_sync.set_preview.take())
+                })
             };
-            if let Some(href) = clicked {
-                app.follow_link(&href);
+
+            let (Some(editor_view), Some(preview_view)) = (editor_view, preview_view) else {
+                return;
+            };
+            if let Some(href) = &preview_view.clicked {
+                app.follow_link(href);
             }
+            sync_scroll(ui, app, preview_rect, &editor_view, &preview_view);
         });
+}
+
+/// Keeps the two panes at the same place in the document (FR-02).
+fn sync_scroll(
+    ui: &Ui,
+    app: &mut MdEditorApp,
+    preview_rect: Rect,
+    editor: &editor::EditorView,
+    preview: &preview::PreviewView,
+) {
+    let Some(path) = app.active_doc().map(|d| d.path.clone()) else {
+        return;
+    };
+    // The pane under the pointer is the one being scrolled; typing leads from the editor.
+    // While a button is held (dragging a scrollbar), the pane where the drag started
+    // keeps leading, even if the pointer drifts into the other pane or out of the window.
+    let pointer = ui.input(|i| {
+        if i.pointer.any_down() {
+            i.pointer.press_origin()
+        } else {
+            i.pointer.hover_pos()
+        }
+    });
+    let over_preview = pointer.is_some_and(|p| preview_rect.contains(p));
+    let leader = if over_preview { Leader::Preview } else { Leader::Editor };
+
+    let line_y = |line: usize| editor.line_tops.get(line).copied();
+    let pairs = Pairs::new(
+        preview
+            .blocks
+            .iter()
+            .filter_map(|&(line, preview_y)| Some((line_y(line)?, preview_y))),
+        editor.content_end,
+        preview.content_end,
+    );
+    app.scroll_sync.update(&path, editor.scroll, preview.scroll, leader, &pairs);
+    if app.scroll_sync.set_editor.is_some() || app.scroll_sync.set_preview.is_some() {
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Shows the banner for a pending decision or an outside change; returns its height.

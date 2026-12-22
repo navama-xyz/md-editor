@@ -27,16 +27,18 @@ pub fn show(ctx: &egui::Context, app: &mut MdEditorApp) {
     if !app.settings_open {
         return;
     }
-    let dropdown_id = Id::unique("settings_font_dropdown");
-    let mut dropdown_open = ctx.data(|d| d.get_temp::<bool>(dropdown_id).unwrap_or(false));
-    // Escape closes the font list first, then the window.
-    if dropdown_open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-        dropdown_open = false;
+    let dropdown_id = Id::unique("settings_dropdown");
+    let mut open = ctx.data(|d| d.get_temp::<Dropdown>(dropdown_id).unwrap_or_default());
+    // Escape closes a list first, then the window.
+    if open != Dropdown::None && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        open = Dropdown::None;
     }
 
     let mut settings = app.settings.clone();
     let mut action = None;
-    let mut dropdown_rect = Rect::NOTHING;
+    let mut font_rect = Rect::NOTHING;
+    let mut language_rect = Rect::NOTHING;
+    let language_label = crate::spell::label(&settings.spell_language);
     let path = app.settings_file_path().map(|p| session::tilde(&p)).unwrap_or_default();
 
     let frame = Frame::new()
@@ -67,18 +69,27 @@ pub fn show(ctx: &egui::Context, app: &mut MdEditorApp) {
 
             section(ui, "EDITOR");
             let control = row(ui, "Font", Some("Monospace fonts on this system"), DROPDOWN_WIDTH);
-            dropdown_rect = control;
-            if dropdown(ui, control, &settings.editor_font, dropdown_open) {
-                dropdown_open = !dropdown_open;
+            font_rect = control;
+            if dropdown(ui, control, "font", font_label(&settings.editor_font), open == Dropdown::Font) {
+                open = if open == Dropdown::Font { Dropdown::None } else { Dropdown::Font };
             }
             let control = row(ui, "Font size", None, 94.0);
             stepper(ui, control, "editor_size", &mut settings.editor_font_size, EDITOR_SIZES);
             let control = row(ui, "Word wrap", Some("Alt+Z"), 34.0);
-            switch(ui, control, &mut settings.word_wrap);
+            switch(ui, control, "wrap", &mut settings.word_wrap);
 
             section(ui, "PREVIEW");
             let control = row(ui, "Text size", None, 94.0);
             stepper(ui, control, "preview_size", &mut settings.preview_text_size, PREVIEW_SIZES);
+
+            section(ui, "SPELL CHECK");
+            let control = row(ui, "Spell check", Some("Underline misspelled words"), 34.0);
+            switch(ui, control, "spell", &mut settings.spell_check);
+            let control = row(ui, "Language", Some("Dictionaries on this system"), DROPDOWN_WIDTH);
+            language_rect = control;
+            if dropdown(ui, control, "language", &language_label, open == Dropdown::Language) {
+                open = if open == Dropdown::Language { Dropdown::None } else { Dropdown::Language };
+            }
             divider(ui);
 
             // Footer: where the file is, open it, reset.
@@ -96,31 +107,47 @@ pub fn show(ctx: &egui::Context, app: &mut MdEditorApp) {
             }
         });
 
-    if dropdown_open {
-        let fonts = app.monospace_fonts();
-        let (chosen, list) = font_list(ctx, dropdown_rect, fonts, &settings.editor_font);
+    let list = match open {
+        Dropdown::None => None,
+        Dropdown::Font => {
+            let entries: Vec<(String, String)> = std::iter::once(String::new())
+                .chain(app.monospace_fonts().iter().cloned())
+                .map(|f| (f.clone(), font_label(&f).to_owned()))
+                .collect();
+            Some((list(ctx, "font_list", font_rect, &entries, &settings.editor_font), font_rect))
+        }
+        Dropdown::Language => {
+            let entries = app.spell_languages().to_vec();
+            Some((list(ctx, "language_list", language_rect, &entries, &settings.spell_language), language_rect))
+        }
+    };
+    if let Some(((chosen, list_rect), button)) = list {
         let clicked_outside = ctx.input(|i| i.pointer.any_click())
             && ctx
                 .input(|i| i.pointer.interact_pos())
-                .is_some_and(|p| !list.contains(p) && !dropdown_rect.contains(p));
+                .is_some_and(|p| !list_rect.contains(p) && !button.contains(p));
         if let Some(chosen) = chosen {
-            settings.editor_font = chosen;
-            dropdown_open = false;
+            match open {
+                Dropdown::Font => settings.editor_font = chosen,
+                Dropdown::Language => settings.spell_language = chosen,
+                Dropdown::None => {}
+            }
+            open = Dropdown::None;
         } else if clicked_outside {
-            dropdown_open = false;
+            open = Dropdown::None;
         }
     }
 
-    if modal.should_close() && !dropdown_open {
+    if modal.should_close() && open == Dropdown::None {
         action = Some(Action::Close);
     }
-    ctx.data_mut(|d| d.insert_temp(dropdown_id, dropdown_open && app.settings_open));
+    ctx.data_mut(|d| d.insert_temp(dropdown_id, if app.settings_open { open } else { Dropdown::None }));
 
     app.change_settings(ctx, |s| *s = settings);
     match action {
         Some(Action::Close) => {
             app.settings_open = false;
-            ctx.data_mut(|d| d.insert_temp(dropdown_id, false));
+            ctx.data_mut(|d| d.insert_temp(dropdown_id, Dropdown::None));
         }
         Some(Action::OpenFile) => app.open_settings_file(),
         Some(Action::Reset) => app.change_settings(ctx, |s| *s = Settings::default()),
@@ -160,14 +187,23 @@ fn font_label(font: &str) -> &str {
     if font.is_empty() { BUILT_IN } else { font }
 }
 
-/// The font dropdown's button; true when clicked.
-fn dropdown(ui: &mut Ui, rect: Rect, font: &str, open: bool) -> bool {
-    let response = ui.interact(rect, ui.scope_id().with("font_dropdown"), Sense::click());
+/// Which dropdown list is open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Dropdown {
+    #[default]
+    None,
+    Font,
+    Language,
+}
+
+/// A dropdown's button showing `label`; true when clicked.
+fn dropdown(ui: &mut Ui, rect: Rect, id: &str, label: &str, open: bool) -> bool {
+    let response = ui.interact(rect, ui.scope_id().with(("dropdown", id)), Sense::click());
     let painter = ui.painter();
     let border = if open { ACCENT } else { BUTTON_BORDER };
     painter.rect(rect, 6, BG, Stroke::new(1.0, border), StrokeKind::Inside);
     let clip = painter.with_clip_rect(rect.shrink2(vec2(10.0, 0.0)).with_max_x(rect.right() - 24.0));
-    clip.text(pos2(rect.left() + 10.0, rect.center().y), Align2::LEFT_CENTER, font_label(font), ui_font(13.0), TEXT);
+    clip.text(pos2(rect.left() + 10.0, rect.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), TEXT);
     let c = pos2(rect.right() - 14.0, rect.center().y);
     let dy = if open { -2.0 } else { 2.0 };
     let points = vec![c + vec2(-4.0, -dy), c + vec2(0.0, dy), c + vec2(4.0, -dy)];
@@ -175,11 +211,11 @@ fn dropdown(ui: &mut Ui, rect: Rect, font: &str, open: bool) -> bool {
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
-/// The list of fonts under the dropdown (design 10b): the chosen family
-/// ("" for the built-in font) when one is clicked, and the list's rect.
-fn font_list(ctx: &egui::Context, below: Rect, fonts: &[String], current: &str) -> (Option<String>, Rect) {
+/// The list under a dropdown (design 10b): `entries` are (value, label).
+/// Returns the chosen value when one is clicked, and the list's rect.
+fn list(ctx: &egui::Context, id: &str, below: Rect, entries: &[(String, String)], current: &str) -> (Option<String>, Rect) {
     let mut chosen = None;
-    let area = egui::Area::new(Id::unique("settings_font_list"))
+    let area = egui::Area::new(Id::unique(("settings_list", id)))
         .order(egui::Order::Tooltip)
         .fixed_pos(pos2(below.left(), below.bottom() + 4.0))
         .show(ctx, |ui| {
@@ -193,23 +229,22 @@ fn font_list(ctx: &egui::Context, below: Rect, fonts: &[String], current: &str) 
                     ui.set_width(DROPDOWN_WIDTH - 8.0);
                     egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        let entries = std::iter::once("").chain(fonts.iter().map(String::as_str));
-                        for family in entries {
+                        for (value, label) in entries {
                             let (r, response) = ui.allocate_exact_size(vec2(DROPDOWN_WIDTH - 8.0, 30.0), Sense::click());
-                            let selected = family == current;
+                            let selected = value == current;
                             let painter = ui.painter().with_clip_rect(r);
                             if response.hovered() {
                                 painter.rect_filled(r, 6, ROW_ACTIVE);
                             }
                             let color = if selected { ACCENT } else { TEXT };
-                            painter.text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, font_label(family), ui_font(13.0), color);
+                            painter.text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), color);
                             if selected {
                                 let c = pos2(r.right() - 16.0, r.center().y);
                                 let check = vec![c + vec2(-4.5, 0.0), c + vec2(-1.5, 3.0), c + vec2(4.5, -3.5)];
                                 painter.add(egui::Shape::line(check, Stroke::new(1.5, ACCENT)));
                             }
                             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                                chosen = Some(family.to_owned());
+                                chosen = Some(value.clone());
                             }
                         }
                     });
@@ -241,8 +276,8 @@ fn stepper(ui: &mut Ui, rect: Rect, id: &str, value: &mut f32, range: (f32, f32)
 }
 
 /// An on/off switch (design 10a).
-fn switch(ui: &mut Ui, rect: Rect, on: &mut bool) {
-    let response: Response = ui.interact(rect, ui.scope_id().with("switch"), Sense::click());
+fn switch(ui: &mut Ui, rect: Rect, id: &str, on: &mut bool) {
+    let response: Response = ui.interact(rect, ui.scope_id().with(("switch", id)), Sense::click());
     if response.clicked() {
         *on = !*on;
     }

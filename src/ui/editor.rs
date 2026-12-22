@@ -46,6 +46,8 @@ pub struct EditorInput<'a> {
     pub wrap: bool,
     /// Font size in points (FR-24).
     pub font_size: f32,
+    /// Misspelled words to underline (byte ranges, sorted).
+    pub misspelled: &'a [Range<usize>],
 }
 
 /// What the editor reports.
@@ -58,6 +60,9 @@ pub struct EditorView {
     pub viewport_height: f32,
     /// Selected char range (start ≤ end; equal when nothing is selected).
     pub selection: (usize, usize),
+    /// A right-click on the text this frame: the char index under the
+    /// pointer and where to open a menu.
+    pub context_click: Option<(usize, egui::Pos2)>,
 }
 
 /// The text box's id for a file, to reach its cursor and undo history.
@@ -143,6 +148,25 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                     })
                     .unwrap_or((*cursor_out, *cursor_out));
 
+                // Red wavy underlines under misspelled words (design 12a).
+                let chars = char_indices(&doc.text, input.misspelled);
+                for (start, end) in chars {
+                    let a = output.galley.pos_from_cursor(CCursor::new(start));
+                    let b = output.galley.pos_from_cursor(CCursor::new(end));
+                    // A word wrapped across rows is underlined on its first row.
+                    let right = if (a.center().y - b.center().y).abs() < 1.0 { b.min.x } else { a.min.x + 8.0 };
+                    let offset = output.galley_pos.to_vec2();
+                    wavy_line(ui.painter(), a.min.x + offset.x, right + offset.x, a.max.y + offset.y - 2.0);
+                }
+                let context_click = if output.response.response.secondary_clicked() {
+                    output.response.response.interact_pointer_pos().map(|p| {
+                        let c = output.galley.cursor_from_pos(p - output.galley_pos);
+                        (c.index.0, p)
+                    })
+                } else {
+                    None
+                };
+
                 // Outline the current search match (design 9a).
                 if let Some(range) = current.and_then(|i| matches.get(i)).filter(|r| fits(&doc.text, r)) {
                     let start = output.galley.pos_from_cursor(CCursor::new(find::char_index(&doc.text, range.start)));
@@ -175,11 +199,11 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                 let line_tops = draw_line_numbers(ui, &output.galley, output.galley_pos, active_row_y, font_size);
                 let margin = f32::from(MARGIN_Y);
                 let tops: Vec<f32> = line_tops.into_iter().map(|y| y + margin).collect();
-                (tops, output.galley.size().y + 2.0 * margin, selection)
+                (tops, output.galley.size().y + 2.0 * margin, selection, context_click)
             })
             .inner
         });
-    let (line_tops, content_end, selection) = output.inner;
+    let (line_tops, content_end, selection, context_click) = output.inner;
     EditorView {
         scroll: PaneScroll {
             offset: output.state.clamped_offset().y,
@@ -189,6 +213,39 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
         content_end,
         viewport_height: output.inner_rect.height(),
         selection,
+        context_click,
+    }
+}
+
+/// Char ranges for sorted byte ranges, counting chars in one pass.
+fn char_indices(text: &str, ranges: &[Range<usize>]) -> Vec<(usize, usize)> {
+    let mut out = Vec::with_capacity(ranges.len());
+    let (mut byte, mut chars) = (0, 0);
+    for r in ranges {
+        if r.start < byte || !fits(text, r) {
+            continue;
+        }
+        chars += text[byte..r.start].chars().count();
+        let len = text[r.clone()].chars().count();
+        out.push((chars, chars + len));
+        chars += len;
+        byte = r.end;
+    }
+    out
+}
+
+/// A thin zigzag from `left` to `right` at `y`, like a spelling underline.
+fn wavy_line(painter: &egui::Painter, left: f32, right: f32, y: f32) {
+    let mut points = Vec::new();
+    let mut x = left;
+    let mut up = true;
+    while x <= right {
+        points.push(pos2(x, if up { y - 1.5 } else { y + 1.0 }));
+        x += 2.0;
+        up = !up;
+    }
+    if points.len() > 1 {
+        painter.add(Shape::line(points, Stroke::new(1.0, ERROR)));
     }
 }
 

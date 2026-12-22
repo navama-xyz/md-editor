@@ -33,6 +33,8 @@ pub const INLINE_CODE_BG: Color32 = Color32::from_rgb(0x2A, 0x2B, 0x32);
 pub const PLACEHOLDER_BG: Color32 = Color32::from_rgb(0x1E, 0x1F, 0x25);
 
 // Accent (Markdown-icon yellow)
+/// Errors: invalid patterns, misspelled words.
+pub const ERROR: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
 pub const ACCENT: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
 
 // Sizes from the design

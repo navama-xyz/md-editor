@@ -23,6 +23,9 @@ pub struct Settings {
     pub preview_text_size: f32,
     /// Page size of the last DOCX export (FR-22).
     pub export_page: md2docx::PageSize,
+    /// Underline misspelled words, and the dictionary to use (e.g. "en_US").
+    pub spell_check: bool,
+    pub spell_language: String,
 }
 
 impl Default for Settings {
@@ -33,6 +36,8 @@ impl Default for Settings {
             word_wrap: true,
             preview_text_size: 14.0,
             export_page: md2docx::PageSize::A4,
+            spell_check: true,
+            spell_language: crate::spell::DEFAULT_LANGUAGE.to_owned(),
         }
     }
 }
@@ -101,6 +106,19 @@ impl Settings {
                 None => bad.push("editor.word_wrap".into()),
             }
         }
+        let spell = section("spell");
+        if let Some(v) = get(spell, "check") {
+            match v.as_bool() {
+                Some(b) => settings.spell_check = b,
+                None => bad.push("spell.check".into()),
+            }
+        }
+        if let Some(v) = get(spell, "language") {
+            match v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(lang) => settings.spell_language = lang.to_owned(),
+                None => bad.push("spell.language".into()),
+            }
+        }
         if let Some(v) = get(export, "page_size") {
             match v.as_str().map(str::to_ascii_lowercase).as_deref() {
                 Some("a4") => settings.export_page = md2docx::PageSize::A4,
@@ -130,6 +148,12 @@ impl Settings {
              # Size of body text in points ({pmin}–{pmax}); headings and code scale with it.\n\
              text_size = {text_size}\n\
              \n\
+             [spell]\n\
+             # Underline misspelled words.\n\
+             check = {spell}\n\
+             # Dictionary, e.g. \"en_US\" or \"en_GB\" (Hunspell .dic/.aff in /usr/share/hunspell).\n\
+             language = {language}\n\
+             \n\
              [export]\n\
              # Page size for DOCX export: \"a4\" or \"letter\" (the last one used).\n\
              page_size = \"{page}\"\n",
@@ -137,6 +161,8 @@ impl Settings {
             size = self.editor_font_size,
             wrap = self.word_wrap,
             text_size = self.preview_text_size,
+            spell = self.spell_check,
+            language = quote(&self.spell_language),
             page = match self.export_page {
                 md2docx::PageSize::A4 => "a4",
                 md2docx::PageSize::Letter => "letter",
@@ -187,6 +213,8 @@ mod tests {
             word_wrap: false,
             preview_text_size: 18.0,
             export_page: md2docx::PageSize::Letter,
+            spell_check: false,
+            spell_language: "en_GB".into(),
         };
         settings.save(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();

@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::fonts;
+
 use eframe::egui::{
     self, Color32, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Visuals,
 };
@@ -37,8 +39,6 @@ pub const ACCENT: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
 pub const TOP_BAR_HEIGHT: f32 = 44.0;
 pub const STATUS_BAR_HEIGHT: f32 = 24.0;
 pub const SIDEBAR_WIDTH: f32 = 240.0;
-pub const EDITOR_FONT_SIZE: f32 = 13.0;
-pub const EDITOR_LINE_HEIGHT: f32 = 22.0;
 
 /// Font family for semi-bold UI text (Inter SemiBold).
 pub fn ui_strong() -> FontFamily {
@@ -62,40 +62,74 @@ pub fn mono_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Monospace)
 }
 
-pub fn mono_bold_font(size: f32) -> FontId {
-    FontId::new(size, mono_bold())
+/// The editor's font, from the settings (FR-24); Hack unless changed.
+pub fn editor_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("editor".into()))
 }
 
-/// Bundled fonts: Inter for the UI, Hack for the editor (both in assets/fonts).
-fn font_definitions() -> FontDefinitions {
-    let mut fonts = FontDefinitions::empty();
-    let mut add = |name: &str, bytes: &'static [u8]| {
-        fonts
-            .font_data
-            .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
-    };
-    add("inter", include_bytes!("../assets/fonts/Inter-Regular.ttf"));
-    add("inter-semibold", include_bytes!("../assets/fonts/Inter-SemiBold.ttf"));
-    add("hack", include_bytes!("../assets/fonts/Hack-Regular.ttf"));
-    add("hack-bold", include_bytes!("../assets/fonts/Hack-Bold.ttf"));
+pub fn editor_bold_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("editor-bold".into()))
+}
 
-    // Each family falls back to the others for missing glyphs.
-    let families = [
-        (FontFamily::Proportional, ["inter", "hack"]),
-        (ui_strong(), ["inter-semibold", "inter"]),
-        (FontFamily::Monospace, ["hack", "inter"]),
-        (mono_bold(), ["hack-bold", "hack"]),
-    ];
-    for (family, names) in families {
-        fonts
-            .families
-            .insert(family, names.iter().map(|n| (*n).to_owned()).collect());
+/// Bundled fonts (Inter for the UI, Hack for code), the editor font from the
+/// settings and a system CJK font as the last fallback everywhere (D-025).
+fn font_definitions(editor: Option<&(fonts::Face, fonts::Face)>, cjk: Option<&fonts::Face>) -> FontDefinitions {
+    let mut defs = FontDefinitions::empty();
+    let mut add = |name: &str, data: FontData| {
+        defs.font_data.insert(name.to_owned(), Arc::new(data));
+    };
+    add("inter", FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")));
+    add("inter-semibold", FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")));
+    add("hack", FontData::from_static(include_bytes!("../assets/fonts/Hack-Regular.ttf")));
+    add("hack-bold", FontData::from_static(include_bytes!("../assets/fonts/Hack-Bold.ttf")));
+    if let Some((regular, bold)) = editor {
+        add("user", regular.data(false));
+        add("user-bold", bold.data(true));
     }
-    fonts
+    if let Some(face) = cjk {
+        add("cjk", face.data(false));
+    }
+
+    let user: &[&str] = if editor.is_some() { &["user"] } else { &[] };
+    let user_bold: &[&str] = if editor.is_some() { &["user-bold"] } else { &[] };
+    // Each family falls back to the next fonts for missing glyphs.
+    let families: [(FontFamily, Vec<&str>); 6] = [
+        (FontFamily::Proportional, vec!["inter", "hack"]),
+        (ui_strong(), vec!["inter-semibold", "inter"]),
+        (FontFamily::Monospace, vec!["hack", "inter"]),
+        (mono_bold(), vec!["hack-bold", "hack"]),
+        (FontFamily::Name("editor".into()), [user, &["hack", "inter"]].concat()),
+        (FontFamily::Name("editor-bold".into()), [user_bold, &["hack-bold", "hack"]].concat()),
+    ];
+    for (family, mut names) in families {
+        if cjk.is_some() {
+            names.push("cjk");
+        }
+        defs.families.insert(family, names.into_iter().map(str::to_owned).collect());
+    }
+    defs
+}
+
+/// Sets the fonts for an editor font family ("" for the built-in Hack).
+/// Returns a warning when that font isn't installed.
+pub fn set_fonts(ctx: &egui::Context, editor_font: &str) -> Option<String> {
+    let mut warning = None;
+    let editor = if editor_font.is_empty() {
+        None
+    } else {
+        let face = |bold| fonts::find(editor_font, bold).and_then(|(file, index)| fonts::load(&file, index));
+        let regular = face(false);
+        if regular.is_none() {
+            warning = Some(format!("Font \"{editor_font}\" isn't installed; using Hack"));
+        }
+        // Without a bold face, headings use the regular one.
+        regular.map(|r| (r.clone(), face(true).unwrap_or(r)))
+    };
+    ctx.set_fonts(font_definitions(editor.as_ref(), fonts::cjk().as_ref()));
+    warning
 }
 
 pub fn apply(ctx: &egui::Context) {
-    ctx.set_fonts(font_definitions());
     ctx.set_theme(egui::Theme::Dark);
 
     let mut visuals = Visuals::dark();
@@ -121,7 +155,7 @@ pub fn apply(ctx: &egui::Context) {
             (TextStyle::Body, ui_font(13.0)),
             (TextStyle::Button, ui_font(13.0)),
             (TextStyle::Heading, ui_strong_font(14.0)),
-            (TextStyle::Monospace, mono_font(EDITOR_FONT_SIZE)),
+            (TextStyle::Monospace, mono_font(13.0)),
         ]
         .into();
     });

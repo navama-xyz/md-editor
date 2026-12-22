@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
@@ -11,6 +11,7 @@ use crate::markdown::{self, Doc, LinkTarget};
 use crate::outline::{self, Heading};
 use crate::picker::{Picked, Picker};
 use crate::session::{self, Recent, Session};
+use crate::settings::{self, Settings};
 use crate::sync::ScrollSync;
 use crate::watch::FolderWatcher;
 use crate::ui::editor::{self, Selection};
@@ -28,6 +29,7 @@ const REPLACE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key:
 const FIND_NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F3);
 const FIND_PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::F3);
 const TOGGLE_WRAP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::Z);
+const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SidebarTab {
@@ -84,8 +86,15 @@ pub struct MdEditorApp {
     pub selection: (usize, usize),
     /// Height of the editor's visible area, from the last frame.
     pub editor_viewport: f32,
-    /// Word wrap in the editor (FR-14, Alt+Z).
-    pub word_wrap: bool,
+    /// User settings (FR-23) and where they are stored.
+    pub settings: Settings,
+    settings_path: Option<PathBuf>,
+    /// The file's modification time when last read or written.
+    settings_modified: Option<SystemTime>,
+    /// The settings window is open (design 10a).
+    pub settings_open: bool,
+    /// Monospace fonts on the system, listed the first time they are needed.
+    mono_fonts: Option<Vec<String>>,
     /// The find / replace bar (FR-11).
     pub find: FindBar,
     /// A find action from the keyboard (F3, Escape), handled with the bar's own.
@@ -118,6 +127,13 @@ impl MdEditorApp {
         theme::apply(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let recent = state_dir.as_deref().map(session::load_recent).unwrap_or_default();
+        let settings_path = settings::path();
+        let (settings, mut notice) =
+            settings_path.as_deref().map(Settings::load).unwrap_or_else(|| (Settings::default(), None));
+        let settings_modified = settings_path.as_deref().and_then(settings::modified);
+        if let Some(warning) = theme::set_fonts(&cc.egui_ctx, &settings.editor_font) {
+            notice = Some(warning);
+        }
         Self {
             folder: None,
             watcher: None,
@@ -126,7 +142,7 @@ impl MdEditorApp {
             active: None,
             sidebar_tab: if session.outline { SidebarTab::Outline } else { SidebarTab::Files },
             cursor: 0,
-            notice: None,
+            notice,
             pending: None,
             preview: PreviewState::default(),
             scroll_sync: ScrollSync::default(),
@@ -137,7 +153,11 @@ impl MdEditorApp {
             set_selection: None,
             selection: (0, 0),
             editor_viewport: 0.0,
-            word_wrap: session.wrap,
+            settings,
+            settings_path,
+            settings_modified,
+            settings_open: false,
+            mono_fonts: None,
             find: FindBar::default(),
             find_action: None,
             editor_scroll: 0.0,
@@ -380,7 +400,6 @@ impl MdEditorApp {
             window: self.window,
             maximized: self.maximized,
             outline: self.sidebar_tab == SidebarTab::Outline,
-            wrap: self.word_wrap,
         }
     }
 
@@ -430,6 +449,79 @@ impl MdEditorApp {
         self.sidebar_tab = SidebarTab::Files;
         self.flash_row = Some((dir.clone(), Instant::now()));
         self.reveal_row = Some(dir);
+    }
+
+    pub fn open_settings(&mut self) {
+        self.menu_open = false;
+        self.settings_open = true;
+    }
+
+    /// Changes the settings, applies them (fonts only when the font changed)
+    /// and saves the file (FR-23).
+    pub fn change_settings(&mut self, ctx: &egui::Context, change: impl FnOnce(&mut Settings)) {
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        if self.settings == before {
+            return;
+        }
+        if self.settings.editor_font != before.editor_font {
+            self.notice = theme::set_fonts(ctx, &self.settings.editor_font);
+        }
+        if let Some(path) = &self.settings_path {
+            match self.settings.save(path) {
+                Ok(()) => self.settings_modified = settings::modified(path),
+                Err(e) => self.notice = Some(format!("Can't save settings: {e}")),
+            }
+        }
+    }
+
+    /// Picks up edits made to the settings file outside the app.
+    fn reload_settings_if_changed(&mut self, ctx: &egui::Context) {
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        let modified = settings::modified(path);
+        if modified == self.settings_modified {
+            return;
+        }
+        self.settings_modified = modified;
+        let (loaded, warning) = Settings::load(path);
+        if loaded.editor_font != self.settings.editor_font {
+            self.notice = theme::set_fonts(ctx, &loaded.editor_font);
+        }
+        if warning.is_some() {
+            self.notice = warning;
+        }
+        self.settings = loaded;
+    }
+
+    pub fn settings_file_path(&self) -> Option<PathBuf> {
+        self.settings_path.clone()
+    }
+
+    /// Monospace font families for the settings window (fontconfig, cached).
+    pub fn monospace_fonts(&mut self) -> &[String] {
+        self.mono_fonts.get_or_insert_with(crate::fonts::monospace_families)
+    }
+
+    /// The settings file, created with the current values if it doesn't exist.
+    pub fn settings_file(&mut self) -> Option<PathBuf> {
+        let path = self.settings_path.clone()?;
+        if !path.exists()
+            && let Err(e) = self.settings.save(&path)
+        {
+            self.notice = Some(format!("Can't create the settings file: {e}"));
+            return None;
+        }
+        self.settings_modified = settings::modified(&path);
+        Some(path)
+    }
+
+    /// Opens the settings file in the desktop's text editor.
+    pub fn open_settings_file(&mut self) {
+        if let Some(path) = self.settings_file() {
+            self.open_externally(&path.to_string_lossy());
+        }
     }
 
     /// Applies a formatting command to the selection (toolbar, shortcuts) and
@@ -659,7 +751,7 @@ impl MdEditorApp {
         self.set_selection = Some(Selection { start, end, focus: false });
         if let Some(&y) = self.editor_line_tops.get(line) {
             let (top, height) = (self.editor_scroll, self.editor_viewport);
-            let visible = y >= top && y + theme::EDITOR_LINE_HEIGHT <= top + height;
+            let visible = y >= top && y + self.settings.editor_line_height() <= top + height;
             if !visible {
                 self.scroll_sync.set_editor = Some((y - height / 3.0).max(0.0));
             }
@@ -831,7 +923,10 @@ impl MdEditorApp {
         }
         self.handle_editor_keys(ctx);
         if ctx.input_mut(|i| i.consume_shortcut(&TOGGLE_WRAP)) {
-            self.word_wrap = !self.word_wrap;
+            self.change_settings(ctx, |s| s.word_wrap = !s.word_wrap);
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&SETTINGS)) {
+            self.open_settings();
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.menu_open {
@@ -844,6 +939,9 @@ impl MdEditorApp {
         let focused = ctx.input(|i| i.focused);
         if self.was_focused && !focused {
             self.flush_saves();
+        }
+        if !self.was_focused && focused {
+            self.reload_settings_if_changed(ctx);
         }
         self.was_focused = focused;
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
@@ -872,6 +970,7 @@ impl eframe::App for MdEditorApp {
         ui::status_bar::show(ui, self);
         ui::sidebar::show(ui, self);
         ui::workspace::show(ui, self);
+        ui::settings_window::show(&ctx, self);
 
         self.autosave(&ctx);
         self.track_session(&ctx);

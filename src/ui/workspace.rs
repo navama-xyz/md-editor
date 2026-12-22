@@ -64,7 +64,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
 
             let editor_view = ui
                 .scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
-                    let MdEditorApp { docs, active, cursor, scroll_sync, set_selection, find, word_wrap, .. } = app;
+                    let MdEditorApp { docs, active, cursor, scroll_sync, set_selection, find, settings, .. } = app;
                     let doc = active.and_then(|i| docs.get_mut(i))?;
                     let (matches, current) =
                         if find.open { (&find.matches[..], find.current) } else { (&[][..], None) };
@@ -73,7 +73,8 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                         select: set_selection.take(),
                         matches,
                         current,
-                        wrap: *word_wrap,
+                        wrap: settings.word_wrap,
+                        font_size: settings.editor_font_size,
                     };
                     Some(editor::show(ui, doc, cursor, input))
                 })
@@ -81,6 +82,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
 
             ui.painter()
                 .vline(split_x + 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
+            app.preview.text_size = app.settings.preview_text_size;
             let preview_view = {
                 let MdEditorApp { docs, active, preview, scroll_sync, .. } = app;
                 active.and_then(|i| docs.get(i)).map(|doc| {

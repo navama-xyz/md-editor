@@ -37,6 +37,9 @@ pub struct PreviewState {
     /// Anchor to scroll to on the next frame (heading slug or footnote id).
     pub scroll_to: Option<String>,
     pub remote: RemoteImages,
+    /// Body text size from the settings; the scale the heights were measured at.
+    pub text_size: f32,
+    scale: f32,
 }
 
 impl Default for PreviewState {
@@ -49,6 +52,8 @@ impl Default for PreviewState {
             waiting: None,
             scroll_to: None,
             remote: RemoteImages::default(),
+            text_size: BODY_SIZE,
+            scale: 1.0,
         }
     }
 }
@@ -181,7 +186,32 @@ struct Base {
     italic: bool,
 }
 
-const BODY: Base = Base { size: 14.0, color: PREVIEW_TEXT, italic: false };
+/// Body text size the design uses; the setting scales everything from it.
+const BODY_SIZE: f32 = 14.0;
+const BODY: Base = Base { size: BODY_SIZE, color: PREVIEW_TEXT, italic: false };
+
+thread_local! {
+    /// Text scale for this frame's preview (the preview text size setting).
+    static SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// A design size scaled by the preview text size setting.
+fn px(size: f32) -> f32 {
+    (size * SCALE.get()).round()
+}
+
+// The preview's fonts, scaled. These shadow the theme's helpers in this file.
+fn ui_font(size: f32) -> FontId {
+    crate::theme::ui_font(px(size))
+}
+
+fn ui_strong_font(size: f32) -> FontId {
+    crate::theme::ui_strong_font(px(size))
+}
+
+fn mono_font(size: f32) -> FontId {
+    crate::theme::mono_font(px(size))
+}
 
 /// Char ranges of links in a laid-out job, with their hrefs.
 type Links = Vec<(Range<usize>, String)>;
@@ -252,10 +282,13 @@ pub fn show(
             .inner_margin(Margin { left: 32, right: 32, top: PAD_TOP as i8, bottom: 40 })
             .show(ui, |ui| {
                 let width = ui.available_width();
-                if (width - state.width).abs() > 0.5 {
+                let scale = state.text_size / BODY_SIZE;
+                if (width - state.width).abs() > 0.5 || scale != state.scale {
                     state.width = width;
+                    state.scale = scale;
                     state.heights.iter_mut().for_each(|h| *h = None);
                 }
+                SCALE.set(scale);
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = ITEM_GAP;
 
@@ -364,7 +397,7 @@ fn inline_job(inlines: &[Inline], base: Base, strong: bool) -> (LayoutJob, Links
     let mut job = LayoutJob::default();
     let mut links = Vec::new();
     let mut chars = 0;
-    let line_height = (base.size * 1.57).round();
+    let line_height = (px(base.size) * 1.57).round();
     let mut append = |job: &mut LayoutJob, text: &str, format: TextFormat, link: Option<&str>| {
         let n = text.chars().count();
         if let Some(href) = link {
@@ -482,7 +515,7 @@ fn list(ui: &mut Ui, ctx: &mut Ctx, start: Option<u64>, items: &[ListItem], base
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         for (k, li) in items.iter().enumerate() {
-            let line_h = (base.size * 1.57).round();
+            let line_h = (px(base.size) * 1.57).round();
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let number = start.map(|s| format!("{}.", s + k as u64));
@@ -563,7 +596,7 @@ fn code_block(ui: &mut Ui, lang: &str, text: &str) {
                 TextFormat {
                     font_id: mono_font(13.0),
                     color: TEXT_EDITOR,
-                    line_height: Some(22.0),
+                    line_height: Some(px(22.0)),
                     ..Default::default()
                 },
             );
@@ -750,7 +783,7 @@ fn footnote(ui: &mut Ui, ctx: &mut Ctx, f: &Footnote) {
             pos2(m.left(), m.center().y),
             Align2::LEFT_CENTER,
             format!("{}.", f.number),
-            FontId::new(12.0, egui::FontFamily::Proportional),
+            ui_font(12.0),
             TEXT_DIM,
         );
         ui.vertical(|ui| {

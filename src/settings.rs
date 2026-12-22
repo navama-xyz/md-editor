@@ -21,11 +21,19 @@ pub struct Settings {
     pub word_wrap: bool,
     /// Body text size in the preview; everything else scales with it.
     pub preview_text_size: f32,
+    /// Page size of the last DOCX export (FR-22).
+    pub export_page: md2docx::PageSize,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { editor_font: String::new(), editor_font_size: 13.0, word_wrap: true, preview_text_size: 14.0 }
+        Self {
+            editor_font: String::new(),
+            editor_font_size: 13.0,
+            word_wrap: true,
+            preview_text_size: 14.0,
+            export_page: md2docx::PageSize::A4,
+        }
     }
 }
 
@@ -68,6 +76,7 @@ impl Settings {
         let section = |name: &str| table.get(name).and_then(|v| v.as_table());
         let editor = section("editor");
         let preview = section("preview");
+        let export = section("export");
         let get = |table: Option<&toml::Table>, key: &str| table?.get(key).cloned();
 
         if let Some(v) = get(editor, "font") {
@@ -92,6 +101,13 @@ impl Settings {
                 None => bad.push("editor.word_wrap".into()),
             }
         }
+        if let Some(v) = get(export, "page_size") {
+            match v.as_str().map(str::to_ascii_lowercase).as_deref() {
+                Some("a4") => settings.export_page = md2docx::PageSize::A4,
+                Some("letter") => settings.export_page = md2docx::PageSize::Letter,
+                _ => bad.push("export.page_size".into()),
+            }
+        }
         let warning = (!bad.is_empty()).then(|| format!("Ignored invalid settings: {}", bad.join(", ")));
         (settings, warning)
     }
@@ -112,11 +128,19 @@ impl Settings {
              \n\
              [preview]\n\
              # Size of body text in points ({pmin}–{pmax}); headings and code scale with it.\n\
-             text_size = {text_size}\n",
+             text_size = {text_size}\n\
+             \n\
+             [export]\n\
+             # Page size for DOCX export: \"a4\" or \"letter\" (the last one used).\n\
+             page_size = \"{page}\"\n",
             font = quote(&self.editor_font),
             size = self.editor_font_size,
             wrap = self.word_wrap,
             text_size = self.preview_text_size,
+            page = match self.export_page {
+                md2docx::PageSize::A4 => "a4",
+                md2docx::PageSize::Letter => "letter",
+            },
             emin = EDITOR_SIZES.0,
             emax = EDITOR_SIZES.1,
             pmin = PREVIEW_SIZES.0,
@@ -162,6 +186,7 @@ mod tests {
             editor_font_size: 16.0,
             word_wrap: false,
             preview_text_size: 18.0,
+            export_page: md2docx::PageSize::Letter,
         };
         settings.save(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();

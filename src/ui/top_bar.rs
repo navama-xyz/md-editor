@@ -110,7 +110,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             }
             if response.clicked() {
                 app.menu_open = !app.menu_open;
-                ui.ctx().data_mut(|d| d.insert_temp(submenu_id(), false));
+                ui.ctx().data_mut(|d| d.insert_temp(side_id(), Side::None));
             }
 
             // Logo
@@ -210,9 +210,17 @@ const MENU_ITEM: f32 = 32.0;
 const SUBMENU_WIDTH: f32 = 340.0;
 const RECENT_ROW: f32 = 40.0;
 
-/// Whether the Recent side menu is open, kept between frames.
-fn submenu_id() -> egui::Id {
-    egui::Id::unique("menu_recent_open")
+/// Which side menu is open, kept between frames.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Side {
+    #[default]
+    None,
+    Recent,
+    Export,
+}
+
+fn side_id() -> egui::Id {
+    egui::Id::unique("menu_side_open")
 }
 
 enum MenuAction {
@@ -221,7 +229,7 @@ enum MenuAction {
     Recent(Recent),
     Find,
     Replace,
-    Export,
+    Export(md2docx::PageSize),
     Settings,
 }
 
@@ -255,14 +263,61 @@ fn menu_item(ui: &mut Ui, label: &str, shortcut: Option<&str>, enabled: bool) ->
     response
 }
 
-/// The ☰ menu under `button` (design 8c): open file or folder, recent files
-/// in a side menu, export. Closes on a choice, a click outside it or Escape.
+/// A row that opens a side menu: hovering or clicking it opens `side`.
+fn side_row(ui: &mut Ui, label: &str, side: Side, open: &mut Side, enabled: bool) -> Rect {
+    let r = menu_item(ui, label, None, enabled);
+    if enabled && (r.hovered() || r.clicked()) {
+        *open = side;
+    }
+    if *open == side {
+        ui.painter().rect_filled(r.rect, 6, ROW_ACTIVE);
+        ui.painter().text(pos2(r.rect.left() + 12.0, r.rect.center().y), Align2::LEFT_CENTER, label, ui_font(13.0), TEXT);
+    }
+    let c = pos2(r.rect.right() - 14.0, r.rect.center().y);
+    let arrow = vec![pos2(c.x - 2.0, c.y - 4.0), pos2(c.x + 2.0, c.y), pos2(c.x - 2.0, c.y + 4.0)];
+    let color = if enabled { TEXT_DIM } else { TEXT_MUTED };
+    ui.painter().add(egui::Shape::line(arrow, Stroke::new(1.5, color)));
+    r.rect
+}
+
+/// A plain row: hovering it closes any side menu.
+fn plain_row(ui: &mut Ui, label: &str, keys: Option<&str>, enabled: bool, open: &mut Side) -> bool {
+    let r = menu_item(ui, label, keys, enabled);
+    if r.hovered() {
+        *open = Side::None;
+    }
+    r.clicked()
+}
+
+/// A two-line side menu row (name above, detail below), highlighted in
+/// yellow when it is the current one; true when clicked.
+fn detail_row(ui: &mut Ui, width: f32, name: &str, detail: &str, current: bool, keys: Option<&str>) -> egui::Response {
+    let (r, response) = ui.allocate_exact_size(vec2(width, RECENT_ROW), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let painter = ui.painter().with_clip_rect(r);
+    if response.hovered() {
+        painter.rect_filled(r, 6, ROW_ACTIVE);
+    }
+    let (font, color) = if current { (ui_strong_font(13.0), ACCENT) } else { (ui_font(13.0), TEXT) };
+    painter.text(pos2(r.left() + 12.0, r.top() + 13.0), Align2::LEFT_CENTER, name, font, color);
+    painter.text(pos2(r.left() + 12.0, r.top() + 28.0), Align2::LEFT_CENTER, detail, ui_font(11.0), TEXT_MUTED);
+    if let Some(keys) = keys {
+        painter.text(pos2(r.right() - 12.0, r.center().y), Align2::RIGHT_CENTER, keys, ui_font(11.0), TEXT_MUTED);
+    }
+    response
+}
+
+const EXPORT_WIDTH: f32 = 240.0;
+
+/// The ☰ menu under `button` (designs 8c, 11a): open file or folder, recent
+/// files and DOCX export in side menus, find, settings. Closes on a choice,
+/// a click outside it or Escape.
 fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
     let ctx = ui.ctx().clone();
     let has_doc = app.active_doc().is_some();
-    let mut submenu = ctx.data(|d| d.get_temp::<bool>(submenu_id()).unwrap_or(false));
+    let mut open = ctx.data(|d| d.get_temp::<Side>(side_id()).unwrap_or_default());
     let mut action = None;
-    let mut recent_row = None;
+    let mut rows = (Rect::NOTHING, Rect::NOTHING);
 
     let main = egui::Area::new(egui::Id::unique("main_menu"))
         .order(egui::Order::Foreground)
@@ -271,79 +326,39 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
             menu_frame().show(ui, |ui| {
                 ui.set_width(MENU_WIDTH - 8.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let r = menu_item(ui, "Open File…", Some("Ctrl+Shift+O"), true);
-                if r.hovered() {
-                    submenu = false;
-                }
-                if r.clicked() {
+                if plain_row(ui, "Open File…", Some("Ctrl+Shift+O"), true, &mut open) {
                     action = Some(MenuAction::OpenFile);
                 }
-                let r = menu_item(ui, "Open Folder…", Some("Ctrl+O"), true);
-                if r.hovered() {
-                    submenu = false;
-                }
-                if r.clicked() {
+                if plain_row(ui, "Open Folder…", Some("Ctrl+O"), true, &mut open) {
                     action = Some(MenuAction::OpenFolder);
                 }
-                // Recent: hovering (or clicking) opens the side menu.
-                let r = menu_item(ui, "Recent", None, true);
-                if r.hovered() || r.clicked() {
-                    submenu = true;
-                }
-                if submenu {
-                    ui.painter().rect_filled(r.rect, 6, ROW_ACTIVE);
-                    ui.painter().text(
-                        pos2(r.rect.left() + 12.0, r.rect.center().y),
-                        Align2::LEFT_CENTER,
-                        "Recent",
-                        ui_font(13.0),
-                        TEXT,
-                    );
-                }
-                let c = pos2(r.rect.right() - 14.0, r.rect.center().y);
-                let arrow = vec![pos2(c.x - 2.0, c.y - 4.0), pos2(c.x + 2.0, c.y), pos2(c.x - 2.0, c.y + 4.0)];
-                ui.painter().add(egui::Shape::line(arrow, Stroke::new(1.5, TEXT_DIM)));
-                recent_row = Some(r.rect);
-
+                rows.0 = side_row(ui, "Recent", Side::Recent, &mut open, true);
                 divider(ui);
-                for (label, keys, act) in [
-                    ("Find…", "Ctrl+F", MenuAction::Find),
-                    ("Replace…", "Ctrl+H", MenuAction::Replace),
-                ] {
-                    let r = menu_item(ui, label, Some(keys), has_doc);
-                    if r.hovered() {
-                        submenu = false;
-                    }
-                    if r.clicked() {
-                        action = Some(act);
-                    }
+                if plain_row(ui, "Find…", Some("Ctrl+F"), has_doc, &mut open) {
+                    action = Some(MenuAction::Find);
+                }
+                if plain_row(ui, "Replace…", Some("Ctrl+H"), has_doc, &mut open) {
+                    action = Some(MenuAction::Replace);
                 }
                 divider(ui);
-                let r = menu_item(ui, "Export DOCX…", None, has_doc);
-                if r.hovered() {
-                    submenu = false;
-                }
-                if r.clicked() {
-                    action = Some(MenuAction::Export);
-                }
+                rows.1 = side_row(ui, "Export DOCX", Side::Export, &mut open, has_doc);
                 divider(ui);
-                let r = menu_item(ui, "Settings…", Some("Ctrl+,"), true);
-                if r.hovered() {
-                    submenu = false;
-                }
-                if r.clicked() {
+                if plain_row(ui, "Settings…", Some("Ctrl+,"), true, &mut open) {
                     action = Some(MenuAction::Settings);
                 }
             });
         });
 
-    let mut sub_rect = None;
-    if submenu && let Some(row) = recent_row {
-        let current = app.active_doc().map(|d| d.path.clone());
-        let area = egui::Area::new(egui::Id::unique("recent_submenu"))
+    let side_area = |id: &str, row: Rect| {
+        egui::Area::new(egui::Id::unique(id))
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(main.response.rect.right() - 4.0, row.top() - 4.0))
-            .show(&ctx, |ui| {
+    };
+    let mut side_rect = None;
+    match open {
+        Side::Recent => {
+            let current = app.active_doc().map(|d| d.path.clone());
+            let area = side_area("recent_submenu", rows.0).show(&ctx, |ui| {
                 menu_frame().show(ui, |ui| {
                     ui.set_width(SUBMENU_WIDTH - 8.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -351,33 +366,48 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
                         menu_item(ui, "No recent files yet", None, false);
                     }
                     for entry in &app.recent {
-                        let (r, response) = ui.allocate_exact_size(vec2(SUBMENU_WIDTH - 8.0, RECENT_ROW), Sense::click());
+                        let name = entry.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         let folder = entry.file.parent().map(session::tilde).unwrap_or_default();
-                        let folder_width =
-                            ui.painter().layout_no_wrap(folder.clone(), ui_font(11.0), TEXT_MUTED).size().x;
-                        let mut response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let is_current = current.as_ref() == Some(&entry.file);
+                        let mut response = detail_row(ui, SUBMENU_WIDTH - 8.0, &name, &folder, is_current, None);
                         // The full path only when the folder line is cut off.
-                        if folder_width > r.width() - 24.0 {
+                        let folder_width = ui.painter().layout_no_wrap(folder.clone(), ui_font(11.0), TEXT_MUTED).size().x;
+                        if folder_width > response.rect.width() - 24.0 {
                             response = response.on_hover_text(entry.file.display().to_string());
                         }
-                        let painter = ui.painter().with_clip_rect(r);
-                        if response.hovered() {
-                            painter.rect_filled(r, 6, ROW_ACTIVE);
-                        }
-                        let is_current = current.as_ref() == Some(&entry.file);
-                        let name = entry.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        let (font, color) = if is_current { (ui_strong_font(13.0), ACCENT) } else { (ui_font(13.0), TEXT) };
-                        painter.text(pos2(r.left() + 12.0, r.top() + 13.0), Align2::LEFT_CENTER, name, font, color);
-                        painter.text(pos2(r.left() + 12.0, r.top() + 28.0), Align2::LEFT_CENTER, folder, ui_font(11.0), TEXT_MUTED);
                         if response.clicked() {
                             action = Some(MenuAction::Recent(entry.clone()));
                         }
                     }
                 });
             });
-        sub_rect = Some(area.response.rect);
+            side_rect = Some(area.response.rect);
+        }
+        Side::Export if has_doc => {
+            let last = app.settings.export_page;
+            let area = side_area("export_submenu", rows.1).show(&ctx, |ui| {
+                menu_frame().show(ui, |ui| {
+                    ui.set_width(EXPORT_WIDTH - 8.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let (h, _) = ui.allocate_exact_size(vec2(EXPORT_WIDTH - 8.0, 28.0), Sense::hover());
+                    ui.painter().text(pos2(h.left() + 12.0, h.center().y), Align2::LEFT_CENTER, "PAGE SIZE", ui_strong_font(11.0), TEXT_MUTED);
+                    for (page, name, size) in [
+                        (md2docx::PageSize::A4, "A4", "210 × 297 mm"),
+                        (md2docx::PageSize::Letter, "US Letter", "8.5 × 11 in"),
+                    ] {
+                        // The last-used size is highlighted and takes the shortcut.
+                        let keys = (page == last).then_some("Ctrl+Shift+E");
+                        if detail_row(ui, EXPORT_WIDTH - 8.0, name, size, page == last, keys).clicked() {
+                            action = Some(MenuAction::Export(page));
+                        }
+                    }
+                });
+            });
+            side_rect = Some(area.response.rect);
+        }
+        _ => {}
     }
-    ctx.data_mut(|d| d.insert_temp(submenu_id(), submenu));
+    ctx.data_mut(|d| d.insert_temp(side_id(), open));
 
     match action {
         Some(MenuAction::OpenFile) => app.open_file_dialog(&ctx),
@@ -386,17 +416,14 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
         Some(MenuAction::Settings) => app.open_settings(),
         Some(MenuAction::Find) => app.open_find(false),
         Some(MenuAction::Replace) => app.open_find(true),
-        Some(MenuAction::Export) => {
-            app.menu_open = false;
-            app.notice = Some("DOCX export comes in a later phase.".into());
-        }
+        Some(MenuAction::Export(page)) => app.export_docx(page, &ctx),
         None => {
             // A click anywhere else closes the menu (the ☰ button toggles it itself).
             let outside = ctx.input(|i| i.pointer.any_click())
                 && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
                     !button.contains(p)
                         && !main.response.rect.contains(p)
-                        && !sub_rect.is_some_and(|r| r.contains(p))
+                        && !side_rect.is_some_and(|r| r.contains(p))
                 });
             if outside {
                 app.menu_open = false;

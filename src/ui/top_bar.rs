@@ -44,8 +44,11 @@ const TOOLBAR: &[Tool] = &[
     Tool::Button { label: "![]", tip: "Image", width: 32.0, style: Glyph::Mono },
 ];
 
-/// Where the toolbar starts, from the bar's left edge (design 8a: after the logo).
-const TOOLBAR_LEFT: f32 = 188.0;
+/// Where the toolbar starts, from the bar's left edge: just past the divider
+/// on the sidebar's edge (design 9a).
+const TOOLBAR_LEFT: f32 = SIDEBAR_WIDTH + 16.0;
+/// Room kept on the right for the search button.
+const SEARCH_ROOM: f32 = 12.0 + 28.0 + GAP;
 const GAP: f32 = 16.0;
 const BUTTON_GAP: f32 = 4.0;
 const SEPARATOR_WIDTH: f32 = 9.0;
@@ -118,9 +121,10 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 ui_strong_font(14.0),
                 TEXT,
             );
-            painter.vline(rect.left() + 172.5, (mid_y - 10.0)..=(mid_y + 10.0), Stroke::new(1.0, BORDER));
+            // On the sidebar's edge, full height, so it continues the sidebar border.
+            painter.vline(rect.left() + SIDEBAR_WIDTH - 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
 
-            let (toolbar_x, shown) = toolbar_layout(rect.left(), rect.right() - GAP);
+            let (toolbar_x, shown) = toolbar_layout(rect.left(), rect.right() - SEARCH_ROOM);
 
             // The toolbar only makes sense with a file open.
             let enabled = app.active_doc().is_some();
@@ -149,6 +153,24 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                     draw_glyph(ui, &painter, r, label, *style, dim(color));
                     x += width + BUTTON_GAP;
                 }
+            }
+
+            // Search button (design 9a): opens and closes the find bar.
+            let search = Rect::from_min_size(pos2(rect.right() - 40.0, mid_y - 14.0), vec2(28.0, 28.0));
+            let sense = if enabled { Sense::click() } else { Sense::hover() };
+            let response = ui
+                .interact(search, ui.scope_id().with("search"), sense)
+                .on_hover_text("Find (Ctrl+F)");
+            let lit = enabled && (app.find.open || response.hovered());
+            if lit {
+                painter.rect_filled(search, 6, ROW_ACTIVE);
+            }
+            let color = if !enabled { TEXT_DIM.gamma_multiply(0.35) } else if lit { TEXT } else { TEXT_DIM };
+            let lens = search.center() + vec2(-1.5, -1.5);
+            painter.circle_stroke(lens, 4.5, Stroke::new(1.5, color));
+            painter.line_segment([lens + vec2(3.3, 3.3), lens + vec2(6.5, 6.5)], Stroke::new(1.5, color));
+            if response.clicked() {
+                app.toggle_find();
             }
 
             if app.menu_open {
@@ -191,6 +213,8 @@ enum MenuAction {
     OpenFile,
     OpenFolder,
     Recent(Recent),
+    Find,
+    Replace,
     Export,
 }
 
@@ -201,6 +225,11 @@ fn menu_frame() -> Frame {
         .corner_radius(8)
         .inner_margin(4)
         .shadow(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(102) })
+}
+
+fn divider(ui: &mut Ui) {
+    let (d, _) = ui.allocate_exact_size(vec2(MENU_WIDTH - 8.0, 9.0), Sense::hover());
+    ui.painter().hline((d.left() + 8.0)..=(d.right() - 8.0), d.center().y, Stroke::new(1.0, BORDER));
 }
 
 /// One menu row: label on the left, an optional shortcut on the right.
@@ -269,8 +298,20 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
                 ui.painter().add(egui::Shape::line(arrow, Stroke::new(1.5, TEXT_DIM)));
                 recent_row = Some(r.rect);
 
-                let (d, _) = ui.allocate_exact_size(vec2(MENU_WIDTH - 8.0, 9.0), Sense::hover());
-                ui.painter().hline((d.left() + 8.0)..=(d.right() - 8.0), d.center().y, Stroke::new(1.0, BORDER));
+                divider(ui);
+                for (label, keys, act) in [
+                    ("Find…", "Ctrl+F", MenuAction::Find),
+                    ("Replace…", "Ctrl+H", MenuAction::Replace),
+                ] {
+                    let r = menu_item(ui, label, Some(keys), has_doc);
+                    if r.hovered() {
+                        submenu = false;
+                    }
+                    if r.clicked() {
+                        action = Some(act);
+                    }
+                }
+                divider(ui);
                 let r = menu_item(ui, "Export DOCX…", None, has_doc);
                 if r.hovered() {
                     submenu = false;
@@ -327,6 +368,8 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
         Some(MenuAction::OpenFile) => app.open_file_dialog(&ctx),
         Some(MenuAction::OpenFolder) => app.open_folder_dialog(&ctx),
         Some(MenuAction::Recent(entry)) => app.open_recent(entry, &ctx),
+        Some(MenuAction::Find) => app.open_find(false),
+        Some(MenuAction::Replace) => app.open_find(true),
         Some(MenuAction::Export) => {
             app.menu_open = false;
             app.notice = Some("DOCX export comes in a later phase.".into());
@@ -352,8 +395,8 @@ mod tests {
 
     #[test]
     fn whole_toolbar_fits_even_at_minimum_width() {
-        assert_eq!(toolbar_layout(0.0, 1280.0 - GAP), (TOOLBAR_LEFT, 3));
-        assert_eq!(toolbar_layout(0.0, 800.0 - GAP).1, 3);
+        assert_eq!(toolbar_layout(0.0, 1280.0 - SEARCH_ROOM), (TOOLBAR_LEFT, 3));
+        assert_eq!(toolbar_layout(0.0, 800.0 - SEARCH_ROOM).1, 3);
     }
 
     #[test]

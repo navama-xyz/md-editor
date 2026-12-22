@@ -13,13 +13,20 @@ use crate::picker::{Picked, Picker};
 use crate::session::{self, Recent, Session};
 use crate::sync::ScrollSync;
 use crate::watch::FolderWatcher;
+use crate::ui::editor::{self, Selection};
+use crate::ui::find_bar::{self, FindBar};
 use crate::ui::preview::PreviewState;
-use crate::{text_stats, theme, ui};
+use crate::{find, text_stats, theme, ui};
 
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const OPEN_FILE: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
+const REPLACE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::H);
+const FIND_NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F3);
+const FIND_PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::F3);
+const TOGGLE_WRAP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::Z);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SidebarTab {
@@ -69,8 +76,19 @@ pub struct MdEditorApp {
     pub recent: Vec<Recent>,
     /// The ☰ menu is open (design 8c).
     pub menu_open: bool,
-    /// Cursor to put in the editor on the next frame (session restore, outline jumps).
-    pub set_cursor: Option<usize>,
+    /// Selection to put in the editor on the next frame (session restore,
+    /// outline jumps, search).
+    pub set_selection: Option<Selection>,
+    /// Selected char range in the editor, from the last frame.
+    pub selection: (usize, usize),
+    /// Height of the editor's visible area, from the last frame.
+    pub editor_viewport: f32,
+    /// Word wrap in the editor (FR-14, Alt+Z).
+    pub word_wrap: bool,
+    /// The find / replace bar (FR-11).
+    pub find: FindBar,
+    /// A find action from the keyboard (F3, Escape), handled with the bar's own.
+    pub find_action: Option<find_bar::Action>,
     /// Editor scroll offset, reported by the workspace each frame.
     pub editor_scroll: f32,
     /// Content y of each editor line, from the last frame.
@@ -115,7 +133,12 @@ impl MdEditorApp {
             state_dir,
             recent,
             menu_open: false,
-            set_cursor: None,
+            set_selection: None,
+            selection: (0, 0),
+            editor_viewport: 0.0,
+            word_wrap: session.wrap,
+            find: FindBar::default(),
+            find_action: None,
             editor_scroll: 0.0,
             editor_line_tops: Vec::new(),
             editor_focus_line: 0,
@@ -144,7 +167,7 @@ impl MdEditorApp {
         if let Some(file) = session.file.as_ref().filter(|f| f.is_file() && f.starts_with(&root)) {
             self.open_file(file);
             if self.active_doc().is_some() {
-                self.set_cursor = Some(session.cursor);
+                self.set_selection = Some(Selection { start: session.cursor, end: session.cursor, focus: true });
                 self.scroll_sync.set_editor = Some(session.scroll);
             }
         }
@@ -356,6 +379,7 @@ impl MdEditorApp {
             window: self.window,
             maximized: self.maximized,
             outline: self.sidebar_tab == SidebarTab::Outline,
+            wrap: self.word_wrap,
         }
     }
 
@@ -369,7 +393,7 @@ impl MdEditorApp {
                 self.window = Some([rect.width(), rect.height()]);
             }
         });
-        if self.set_cursor.is_some() || self.scroll_sync.set_editor.is_some() {
+        if self.set_selection.is_some() || self.scroll_sync.set_editor.is_some() {
             return;
         }
         let snapshot = self.snapshot();
@@ -407,6 +431,129 @@ impl MdEditorApp {
         self.reveal_row = Some(dir);
     }
 
+    /// Opens the find bar (Ctrl+F) or find and replace (Ctrl+H), starting from
+    /// the selected text when there is any.
+    pub fn open_find(&mut self, replace: bool) {
+        self.menu_open = false;
+        let selected = self.active_doc().and_then(|doc| {
+            let (start, end) = self.selection;
+            (start < end).then(|| doc.text.chars().skip(start).take(end - start).collect::<String>())
+        });
+        let replace = replace || (self.find.open && self.find.replace && selected.is_none());
+        self.find.open(replace, selected);
+        self.find_action = Some(find_bar::Action::Search);
+    }
+
+    /// Toggles the find bar from the top bar's search button.
+    pub fn toggle_find(&mut self) {
+        if self.find.open {
+            self.find_action = Some(find_bar::Action::Close);
+        } else {
+            self.open_find(false);
+        }
+    }
+
+    /// F3 / Shift+F3: the next or previous match, opening the bar if needed.
+    fn find_step(&mut self, forward: bool) {
+        if !self.find.open {
+            self.find.open(false, None);
+        }
+        self.find_action = Some(if forward { find_bar::Action::Next } else { find_bar::Action::Previous });
+    }
+
+    /// Carries out a find bar action on the open file.
+    pub fn handle_find(&mut self, action: find_bar::Action, ctx: &egui::Context) {
+        use find_bar::Action;
+        let Some(i) = self.active else {
+            return;
+        };
+        if action == Action::Close {
+            self.find.open = false;
+            // Back to the editor, with the current match selected.
+            let doc = &self.docs[i];
+            let selection = match self.find.current_range() {
+                Some(r) if r.end <= doc.text.len() => (
+                    find::char_index(&doc.text, r.start),
+                    find::char_index(&doc.text, r.end),
+                ),
+                _ => self.selection,
+            };
+            self.set_selection = Some(Selection { start: selection.0, end: selection.1, focus: true });
+            return;
+        }
+        self.find.refresh(&self.docs[i]);
+        match action {
+            Action::Search => {
+                let from = byte_index(&self.docs[i].text, self.selection.0);
+                self.find.select_from(from);
+            }
+            Action::Next | Action::Previous => {
+                if self.find.current.is_none() {
+                    let from = byte_index(&self.docs[i].text, self.selection.1);
+                    self.find.select_from(from);
+                } else {
+                    self.find.step(action == Action::Next);
+                }
+            }
+            Action::Replace => {
+                let Some(range) = self.find.current_range() else {
+                    return;
+                };
+                let Some(Ok(search)) = find::Search::new(&self.find.query, self.find.options) else {
+                    return;
+                };
+                let doc = &mut self.docs[i];
+                let with = search.replacement_for(&doc.text, range.clone(), &self.find.replacement);
+                let mut text = doc.text.clone();
+                text.replace_range(range.clone(), &with);
+                let after = range.start + with.len();
+                let cursor = find::char_index(&text, after);
+                editor::replace_text(ctx, doc, text, cursor);
+                self.find.refresh(&self.docs[i]);
+                self.find.select_from(after);
+            }
+            Action::ReplaceAll => {
+                let Some(Ok(search)) = find::Search::new(&self.find.query, self.find.options) else {
+                    return;
+                };
+                let doc = &mut self.docs[i];
+                let (text, count) = search.replace_all(&doc.text, &self.find.replacement);
+                if count > 0 {
+                    let cursor = self.selection.0.min(text.chars().count());
+                    editor::replace_text(ctx, doc, text, cursor);
+                    self.notice = Some(format!("Replaced {count} {}", if count == 1 { "match" } else { "matches" }));
+                }
+                self.find.refresh(&self.docs[i]);
+                self.find.current = None;
+                return;
+            }
+            Action::Close => unreachable!(),
+        }
+        self.show_current_match();
+    }
+
+    /// Selects the current match in the editor (keeping focus in the find bar)
+    /// and scrolls it into view when it isn't.
+    fn show_current_match(&mut self) {
+        let (Some(range), Some(doc)) = (self.find.current_range(), self.active_doc()) else {
+            return;
+        };
+        if range.end > doc.text.len() {
+            return;
+        }
+        let start = find::char_index(&doc.text, range.start);
+        let end = start + doc.text[range.clone()].chars().count();
+        let line = doc.text[..range.start].matches('\n').count();
+        self.set_selection = Some(Selection { start, end, focus: false });
+        if let Some(&y) = self.editor_line_tops.get(line) {
+            let (top, height) = (self.editor_scroll, self.editor_viewport);
+            let visible = y >= top && y + theme::EDITOR_LINE_HEIGHT <= top + height;
+            if !visible {
+                self.scroll_sync.set_editor = Some((y - height / 3.0).max(0.0));
+            }
+        }
+    }
+
     /// Headings of the open file, from the preview's parse (FR-16).
     pub fn outline(&mut self) -> Option<Arc<Vec<Heading>>> {
         let path = self.active_doc()?.path.clone();
@@ -438,7 +585,7 @@ impl MdEditorApp {
             }
             index += 1;
         }
-        self.set_cursor = Some(index);
+        self.set_selection = Some(Selection { start: index, end: index, focus: true });
         if let Some(&y) = self.editor_line_tops.get(line) {
             self.scroll_sync.set_editor = Some((y - JUMP_MARGIN).max(0.0));
         }
@@ -555,8 +702,30 @@ impl MdEditorApp {
         if ctx.input_mut(|i| i.consume_shortcut(&SAVE)) {
             self.save_active();
         }
+        if self.active_doc().is_some() {
+            if ctx.input_mut(|i| i.consume_shortcut(&FIND)) {
+                self.open_find(false);
+            }
+            if ctx.input_mut(|i| i.consume_shortcut(&REPLACE)) {
+                self.open_find(true);
+            }
+            // Checked first: F3 would also match Shift+F3.
+            if ctx.input_mut(|i| i.consume_shortcut(&FIND_PREVIOUS)) {
+                self.find_step(false);
+            }
+            if ctx.input_mut(|i| i.consume_shortcut(&FIND_NEXT)) {
+                self.find_step(true);
+            }
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&TOGGLE_WRAP)) {
+            self.word_wrap = !self.word_wrap;
+        }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.menu_open = false;
+            if self.menu_open {
+                self.menu_open = false;
+            } else if self.find.open {
+                self.find_action = Some(find_bar::Action::Close);
+            }
         }
         // Leaving the window saves waiting edits (FR-06).
         let focused = ctx.input(|i| i.focused);
@@ -597,7 +766,12 @@ impl eframe::App for MdEditorApp {
 
     fn on_exit(&mut self) {
         self.flush_saves();
-        self.set_cursor = None;
+        self.set_selection = None;
         self.write_session(self.snapshot());
     }
+}
+
+/// Byte offset of char index `chars` in `text` (the end when it is past it).
+fn byte_index(text: &str, chars: usize) -> usize {
+    text.char_indices().nth(chars).map_or(text.len(), |(b, _)| b)
 }

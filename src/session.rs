@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub const MAX_RECENT: usize = 10;
 
 /// What is reopened on the next start.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Session {
     pub folder: Option<PathBuf>,
     /// Expanded folders in the sidebar (the root is always expanded).
@@ -26,6 +26,24 @@ pub struct Session {
     pub maximized: bool,
     /// The sidebar shows the Outline tab instead of Files.
     pub outline: bool,
+    /// Word wrap in the editor (on unless turned off).
+    pub wrap: bool,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            expanded: Vec::new(),
+            file: None,
+            cursor: 0,
+            scroll: 0.0,
+            window: None,
+            maximized: false,
+            outline: false,
+            wrap: true,
+        }
+    }
 }
 
 /// A recently opened file and the folder it was opened from.
@@ -65,6 +83,7 @@ impl Session {
                 }
                 "maximized" => session.maximized = value == "true",
                 "sidebar" => session.outline = value == "outline",
+                "wrap" => session.wrap = value != "off",
                 _ => {}
             }
         }
@@ -90,6 +109,7 @@ impl Session {
         }
         out.push_str(&format!("maximized = {}\n", self.maximized));
         out.push_str(if self.outline { "sidebar = outline\n" } else { "sidebar = files\n" });
+        out.push_str(if self.wrap { "wrap = on\n" } else { "wrap = off\n" });
         write_atomic(&dir.join("session"), &out)
     }
 }
@@ -187,6 +207,7 @@ mod tests {
             window: Some([1280.0, 800.0]),
             maximized: true,
             outline: true,
+            wrap: false,
         };
         session.save(&dir).unwrap();
         assert_eq!(Session::load(&dir), session);

@@ -8,7 +8,8 @@ use eframe::egui::{Align2, CursorIcon, Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::app::MdEditorApp;
 use crate::theme::*;
 
-pub const HEIGHT: f32 = 30.0;
+/// Same as the sidebar tabs, so their bottom borders form one line (design 9a).
+pub const HEIGHT: f32 = 37.0;
 const LEFT: f32 = 10.0;
 /// Space on each side of a segment's text, inside its hover highlight.
 const PAD: f32 = 6.0;

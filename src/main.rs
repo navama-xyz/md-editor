@@ -1,5 +1,6 @@
 mod app;
 mod document;
+mod find;
 mod folder;
 mod markdown;
 mod outline;

@@ -14,6 +14,8 @@ use crate::theme::*;
 
 const ROW: f32 = 30.0;
 const PAD_X: f32 = 12.0;
+/// The boxes start after the find / replace mode toggle.
+const INPUT_LEFT: f32 = 32.0;
 const INPUT_WIDTH: f32 = 278.0;
 const INPUT_HEIGHT: f32 = 24.0;
 const ERROR: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
@@ -135,7 +137,26 @@ pub fn show(ui: &mut Ui, bar: &mut FindBar, rect: Rect) -> Option<Action> {
 
     // Row 1: search box with toggles, count, previous / next / close.
     let top = rect.top() + 8.0;
-    let input = Rect::from_min_size(pos2(rect.left() + PAD_X, top), vec2(INPUT_WIDTH, INPUT_HEIGHT));
+
+    // Mode toggle on the left (design 9a): ⌄ shows the replace row, › hides it.
+    let toggle = Rect::from_min_max(pos2(rect.left() + 6.0, top), pos2(rect.left() + 26.0, rect.bottom() - 7.0));
+    let tip = if bar.replace { "Hide replace" } else { "Show replace (Ctrl+H)" };
+    let response = ui.interact(toggle, ui.scope_id().with("find_mode"), Sense::click()).on_hover_text(tip);
+    if response.hovered() {
+        painter.rect_filled(toggle, 4, ROW_ACTIVE);
+    }
+    let color = if response.hovered() { TEXT } else { TEXT_DIM };
+    let c = pos2(toggle.center().x, top + INPUT_HEIGHT / 2.0);
+    let points = if bar.replace {
+        vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)]
+    } else {
+        vec![c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)]
+    };
+    painter.add(egui::Shape::line(points, Stroke::new(1.5, color)));
+    if response.clicked() {
+        bar.replace = !bar.replace;
+    }
+    let input = Rect::from_min_size(pos2(rect.left() + INPUT_LEFT, top), vec2(INPUT_WIDTH, INPUT_HEIGHT));
     let query_id = ui.scope_id().with("find_query");
     let focused = ui.memory(|m| m.has_focus(query_id));
     let border = if bar.invalid { ERROR } else if focused { ACCENT } else { BUTTON_BORDER };
@@ -227,7 +248,7 @@ pub fn show(ui: &mut Ui, bar: &mut FindBar, rect: Rect) -> Option<Action> {
     // Row 2: replacement box, Replace, Replace all.
     if bar.replace {
         let top = input.bottom() + 6.0;
-        let input = Rect::from_min_size(pos2(rect.left() + PAD_X, top), vec2(INPUT_WIDTH, INPUT_HEIGHT));
+        let input = Rect::from_min_size(pos2(rect.left() + INPUT_LEFT, top), vec2(INPUT_WIDTH, INPUT_HEIGHT));
         let id = ui.scope_id().with("find_replacement");
         let focused = ui.memory(|m| m.has_focus(id));
         painter.rect(input, 4, BG, Stroke::new(1.0, if focused { ACCENT } else { BUTTON_BORDER }), StrokeKind::Inside);

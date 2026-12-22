@@ -32,6 +32,7 @@ fn main() -> eframe::Result {
             .with_maximized(session.maximized)
             .with_min_inner_size([800.0, 500.0]),
         renderer: eframe::Renderer::Wgpu,
+        wgpu_options: wgpu_options(),
         ..Default::default()
     };
     eframe::run_native(
@@ -47,4 +48,17 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// wgpu with only its OpenGL backend (RD D-039): starting Vulkan as well
+/// loads every GPU driver, which roughly doubled startup time and idle memory
+/// (NFR-01). `WGPU_BACKEND=vulkan` (or any other) still overrides it.
+fn wgpu_options() -> eframe::WgpuConfiguration {
+    let mut options = eframe::WgpuConfiguration::default();
+    if std::env::var_os("WGPU_BACKEND").is_none()
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup
+    {
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+    }
+    options
 }

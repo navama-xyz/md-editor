@@ -17,3 +17,8 @@ rfd = "0.18.0"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
 spellbook = "0.4.2"
+
+[profile.release]
+# Leave debug symbols out of release builds (30 MB → 22.6 MB). LTO would
+# save ~5 MB more but makes every release build take minutes.
+strip = true

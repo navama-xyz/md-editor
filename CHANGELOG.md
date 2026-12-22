@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to md-editor are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+The first version, 0.1.0, built phase by phase from the requirements document
+(`docs/RD_v0.1_2026-12-21.docx`).
+
+### Added
+
+- Main window: top bar with the ☰ menu, a formatting toolbar and search; a
+  sidebar with Files and Outline tabs; a status bar with save state, cursor
+  position, word count, encoding and line endings.
+- Editor and live preview side by side, scrolled in sync, with line numbers,
+  current-line highlight and light Markdown colouring.
+- GitHub Flavored Markdown preview: headings, lists, task lists, tables,
+  quotes, code blocks, footnotes, links (web, other Markdown files and
+  headings) and bare-URL links.
+- Images in the preview from local files and from http/https URLs; remote
+  images load in the background and are cached in `~/.cache/md-editor/images`.
+- Folders: open a folder or a single file, a file tree of the folder, and a
+  path bar above the editor whose folders show themselves in the file tree.
+- Files are saved atomically, keep their line endings and BOM, and are
+  reloaded when changed outside the app, with a choice when there are unsaved
+  edits.
+- Autosave, session restore (folder, expanded folders, file, cursor, scroll,
+  window size) and a recent files list.
+- Outline of the document's headings, collapsible, with the section in view
+  highlighted.
+- Find and replace with match case, whole word and regular expressions; Replace
+  and Replace all are single undo steps.
+- Formatting toolbar and shortcuts for headings, bold, italic, strikethrough,
+  lists, task lists, code, links and images; lists continue on Enter and indent
+  with Tab.
+- Pasting an image saves it as a PNG in `assets/` next to the file and links it.
+- Settings window and `~/.config/md-editor/settings.toml`: editor font and
+  size, word wrap, preview text size, spell check and its language.
+- A system CJK font as a fallback, so Chinese, Japanese and Korean text shows.
+- DOCX export on A4 or US Letter pages, with Word heading styles, real lists,
+  hyperlinks, footnotes, tables and embedded images (the `md2docx` library from
+  `shared-libs-rust`).
+- Spell check with Hunspell dictionaries from the system plus a bundled
+  English (US) one: misspelled words are underlined, with suggestions, Add to
+  dictionary and Ignore on right-click.
+- The app icon.
+
+### Performance
+
+- wgpu uses only its OpenGL backend: idle memory about 56 MB instead of about
+  95 MB, and the first frame in about 0.1–0.15 s instead of about 0.23 s.
+- Release builds are stripped (about 22.6 MB).

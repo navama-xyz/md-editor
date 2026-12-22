@@ -7,7 +7,7 @@ All notable changes to md-editor are listed here. The format follows
 ## [Unreleased]
 
 The first version, 0.1.0, built phase by phase from the requirements document
-(`docs/RD_v0.1_2026-12-21.docx`).
+(`docs/RD_v0.2_2026-12-23.docx`).
 
 ### Added
 
@@ -45,10 +45,19 @@ The first version, 0.1.0, built phase by phase from the requirements document
 - Spell check with Hunspell dictionaries from the system plus a bundled
   English (US) one: misspelled words are underlined, with suggestions, Add to
   dictionary and Ignore on right-click.
-- The app icon.
+- The app icon, with the NAVAMA.xyz band, also used as the logo in the app;
+  the top bar reads md-editor.navama.xyz.
+- An `.rpm` installer for RHEL 9 and later, AlmaLinux, Rocky Linux, CentOS
+  Stream and Fedora, with an applications menu entry and icons. It is built
+  in two containers (Podman or Docker) with `scripts/build-rpm.sh`.
+
+### Changed
+
+- Remote images are downloaded with rustls instead of the system's OpenSSL,
+  so one binary runs on systems with different OpenSSL versions.
 
 ### Performance
 
 - wgpu uses only its OpenGL backend: idle memory about 56 MB instead of about
   95 MB, and the first frame in about 0.1–0.15 s instead of about 0.23 s.
-- Release builds are stripped (about 22.6 MB).
+- Release builds are stripped (about 24 MB).

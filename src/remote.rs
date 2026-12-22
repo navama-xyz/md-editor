@@ -129,6 +129,9 @@ impl Shared {
     }
 }
 
+// ring has no post-quantum key exchange, which image downloads don't need;
+// aws-lc-rs (which has it) needs cmake and a bigger C build.
+#[allow(deprecated)]
 fn agent() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
@@ -137,8 +140,11 @@ fn agent() -> ureq::Agent {
         .user_agent(concat!("md-editor/", env!("CARGO_PKG_VERSION")))
         .tls_config(
             TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                // The system's certificate store, through OpenSSL.
+                // rustls is built into the binary, so it runs on systems with
+                // any OpenSSL version (D-044); certificates still come from
+                // the system's store (/etc/pki on Red Hat systems).
+                .provider(TlsProvider::Rustls)
+                .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
                 .root_certs(RootCerts::PlatformVerifier)
                 .build(),
         )
@@ -365,5 +371,13 @@ mod tests {
         assert!(is_remote("HTTP://e.com/x.png"));
         assert!(!is_remote("ftp://e.com/x.png"));
         assert!(!is_remote("img/x.png"));
+    }
+
+    /// Needs the network: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn downloads_over_https() {
+        let bytes = download(&agent(), "https://www.rust-lang.org/static/images/rust-logo-blk.svg").unwrap();
+        assert!(bytes.starts_with(b"<?xml") || bytes.starts_with(b"<svg"));
     }
 }

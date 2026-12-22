@@ -17,7 +17,9 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 regex-lite = "0.1.9"
 rfd = "0.18.0"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
-ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
+# rustls (built in, no system OpenSSL, D-044) with ring crypto and the system's certificate store.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 spellbook = "0.4.2"
 
 [profile.release]

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=md-editor
+GenericName=Markdown Editor
+Comment=Lightweight Markdown editor with live preview
+Exec=md-editor
+Icon=md-editor
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=markdown;md;editor;notes;preview;
+StartupNotify=true
+StartupWMClass=md-editor

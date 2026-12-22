@@ -162,3 +162,16 @@ pub fn apply(ctx: &egui::Context) {
         .into();
     });
 }
+
+/// Draws the app logo (the app icon, design 14a) so its tile fills `rect`.
+/// The icon images have a transparent margin of 32/448 of the tile's size.
+pub fn paint_logo(ui: &egui::Ui, rect: egui::Rect) {
+    let pixels = rect.width() * ui.ctx().pixels_per_point();
+    let (uri, bytes): (&str, &'static [u8]) = if pixels <= 56.0 {
+        ("bytes://md-editor-logo-64.png", include_bytes!("../assets/icons/logo-64.png"))
+    } else {
+        ("bytes://md-editor-logo-128.png", include_bytes!("../assets/icons/logo-128.png"))
+    };
+    let margin = rect.width() * 32.0 / 448.0;
+    egui::Image::from_bytes(uri, bytes).paint_at(ui, rect.expand(margin));
+}

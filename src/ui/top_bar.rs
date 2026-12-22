@@ -115,8 +115,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
 
             // Logo
             let logo = Rect::from_min_size(pos2(rect.left() + 52.0, mid_y - 12.0), vec2(24.0, 24.0));
-            painter.rect_filled(logo, 6, ACCENT);
-            painter.text(logo.center(), Align2::CENTER_CENTER, "M↓", ui_strong_font(11.0), BG);
+            paint_logo(ui, logo);
             painter.text(
                 pos2(rect.left() + 86.0, mid_y),
                 Align2::LEFT_CENTER,

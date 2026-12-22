@@ -24,6 +24,8 @@ pub struct Session {
     /// Inner window size in points.
     pub window: Option<[f32; 2]>,
     pub maximized: bool,
+    /// The sidebar shows the Outline tab instead of Files.
+    pub outline: bool,
 }
 
 /// A recently opened file and the folder it was opened from.
@@ -62,6 +64,7 @@ impl Session {
                     }
                 }
                 "maximized" => session.maximized = value == "true",
+                "sidebar" => session.outline = value == "outline",
                 _ => {}
             }
         }
@@ -86,6 +89,7 @@ impl Session {
             out.push_str(&format!("window = {} {}\n", w.round(), h.round()));
         }
         out.push_str(&format!("maximized = {}\n", self.maximized));
+        out.push_str(if self.outline { "sidebar = outline\n" } else { "sidebar = files\n" });
         write_atomic(&dir.join("session"), &out)
     }
 }
@@ -182,6 +186,7 @@ mod tests {
             scroll: 310.0,
             window: Some([1280.0, 800.0]),
             maximized: true,
+            outline: true,
         };
         session.save(&dir).unwrap();
         assert_eq!(Session::load(&dir), session);

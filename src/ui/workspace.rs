@@ -3,7 +3,7 @@
 use eframe::egui::{self, Align2, Frame, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::{MdEditorApp, Pending, PendingChoice};
-use crate::session;
+use crate::{outline, session};
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
 use crate::sync::{Leader, Pairs};
@@ -39,10 +39,10 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
 
             let editor_view = ui
                 .scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
-                    let MdEditorApp { docs, active, cursor, scroll_sync, restore_cursor, .. } = app;
+                    let MdEditorApp { docs, active, cursor, scroll_sync, set_cursor, .. } = app;
                     let doc = active.and_then(|i| docs.get_mut(i))?;
                     let scroll_to = scroll_sync.set_editor.take();
-                    Some(editor::show(ui, doc, cursor, scroll_to, restore_cursor.take()))
+                    Some(editor::show(ui, doc, cursor, scroll_to, set_cursor.take()))
                 })
                 .inner;
 
@@ -63,6 +63,18 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 app.follow_link(href);
             }
             sync_scroll(ui, app, preview_rect, &editor_view, &preview_view);
+            // Lines in view, for the outline's current section. The top is taken a
+            // little below the edge, so a heading the outline jumped to counts as in view.
+            let scroll = editor_view.scroll;
+            let tops = &editor_view.line_tops;
+            let line_at = |y: f32| tops.partition_point(|&t| t <= y).saturating_sub(1);
+            let viewport = editor_view.content_end - scroll.max_offset;
+            let top_line = line_at(scroll.offset + 16.0);
+            let bottom_line = line_at(scroll.offset + viewport);
+            let at_end = scroll.offset >= scroll.max_offset - 1.0;
+            let cursor_line = app.cursor_line_col().0 - 1;
+            app.editor_focus_line = outline::focus_line(top_line, bottom_line, cursor_line, at_end);
+            app.editor_line_tops = editor_view.line_tops;
         });
 }
 

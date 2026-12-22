@@ -215,8 +215,7 @@ fn welcome(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     let top = (rect.center().y - 132.0 - list_height / 2.0).max(rect.top() + 24.0);
 
     let logo = Rect::from_center_size(pos2(cx, top + 24.0), vec2(48.0, 48.0));
-    painter.rect_filled(logo, 12, ACCENT);
-    painter.text(logo.center(), Align2::CENTER_CENTER, "M↓", ui_strong_font(20.0), BG);
+    paint_logo(ui, logo);
     painter.text(
         pos2(cx, top + 82.0),
         Align2::CENTER_CENTER,

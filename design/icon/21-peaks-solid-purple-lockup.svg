@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="384" viewBox="0 0 1024 384">
+  <title>Untitled-20</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect id="background" x="0" y="0" width="1024" height="384" fill="#120b1f"/>
+    <polyline id="N-peak" points="82,292 158,120 205,226" fill="none" stroke="#ede9fe" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline id="gap" points="176,292 252,120 328,292" fill="none" stroke="#120b1f" stroke-width="36" stroke-linejoin="round"/>
+    <polyline id="A-peak" points="176,292 252,120 328,292" fill="none" stroke="#7c3aed" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <g>
+      <path d="M400.968 250 L409.7 250 L409.7 173.3 L461.62 250 L470.352 250 L470.352 162.798 L461.62 162.798 L461.62 235.132 L412.768 162.798 L400.968 162.798 Z" fill="#ede9fe"/>
+      <path d="M487.58 250 L496.784 250 L509.528 220.618 L550.12 220.618 L562.746 250 L572.304 250 L534.78 162.798 L524.986 162.798 Z M512.832 212.712 L529.942 172.71 L546.698 212.712 Z" fill="#7c3aed"/>
+      <path d="M609.474 250 L617.97 250 L654.078 162.798 L644.638 162.798 L613.84 239.144 L583.16 162.798 L573.602 162.798 Z" fill="#ede9fe"/>
+      <path d="M655.494 250 L664.698 250 L677.442 220.618 L718.034 220.618 L730.66 250 L740.218 250 L702.694 162.798 L692.9 162.798 Z M680.746 212.712 L697.856 172.71 L714.612 212.712 Z" fill="#7c3aed"/>
+      <path d="M757.564 250 L766.296 250 L766.296 172.356 L798.982 250 L806.534 250 L839.338 172.356 L839.338 250 L848.07 250 L848.07 162.798 L834.5 162.798 L802.876 237.02 L771.134 162.798 L757.564 162.798 Z" fill="#ede9fe"/>
+      <path d="M865.298 250 L874.502 250 L887.246 220.618 L927.838 220.618 L940.464 250 L950.022 250 L912.498 162.798 L902.704 162.798 Z M890.55 212.712 L907.66 172.71 L924.416 212.712 Z" fill="#7c3aed"/>
+    </g>
+  </g>
+</svg>

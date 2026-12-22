@@ -45,9 +45,6 @@ cd md-editor
 cargo run --release
 ```
 
-The `md2docx` dependency is fetched from GitHub over SSH, so a GitHub SSH key is
-needed for the first build.
-
 Optional: install more Hunspell dictionaries (for example `hunspell-en-GB` or
 `hunspell-de`) to spell check other languages; they appear in Settings.
 

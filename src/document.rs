@@ -3,6 +3,10 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How long after the last edit a file is saved on its own.
+pub const AUTOSAVE_DELAY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineEnding {
@@ -90,6 +94,8 @@ pub struct Document {
     pending_disk: Option<String>,
     /// Goes up whenever `text` changes, so views can cache work per revision.
     revision: u64,
+    /// When the edits should be autosaved (FR-06); `None` when nothing is due.
+    autosave_at: Option<Instant>,
 }
 
 impl Document {
@@ -104,6 +110,7 @@ impl Document {
             dirty: false,
             pending_disk: None,
             revision: 0,
+            autosave_at: None,
         })
     }
 
@@ -130,6 +137,18 @@ impl Document {
     pub fn edited(&mut self) {
         self.revision += 1;
         self.dirty = self.text != self.saved_text;
+        self.autosave_at = self.dirty.then(|| Instant::now() + AUTOSAVE_DELAY);
+    }
+
+    /// When an autosave is waiting: the edits are unsaved, typing has started
+    /// the timer, and there is no conflict with the file on disk to settle first.
+    pub fn autosave_at(&self) -> Option<Instant> {
+        self.autosave_at.filter(|_| self.dirty && !self.has_conflict())
+    }
+
+    /// Stops the autosave timer (after a failed save, until the next edit).
+    pub fn cancel_autosave(&mut self) {
+        self.autosave_at = None;
     }
 
     /// Writes the text with the file's own line endings, via a temporary file
@@ -158,6 +177,7 @@ impl Document {
         self.saved_text = self.text.clone();
         self.pending_disk = None;
         self.dirty = false;
+        self.autosave_at = None;
         Ok(())
     }
 
@@ -317,6 +337,43 @@ pub(crate) mod tests {
         reload.reload_from_disk();
         assert_eq!(reload.text, "theirs 2");
         assert!(!reload.is_dirty() && !reload.has_conflict());
+    }
+
+    #[test]
+    fn autosave_timer_follows_edits_saves_and_conflicts() {
+        let path = temp_dir().join("a.md");
+        fs::write(&path, "old").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        assert_eq!(doc.autosave_at(), None);
+
+        let before = Instant::now();
+        doc.text = "new".into();
+        doc.edited();
+        let at = doc.autosave_at().unwrap();
+        assert!(at >= before + AUTOSAVE_DELAY);
+
+        // Typing back to the saved text leaves nothing to save.
+        doc.text = "old".into();
+        doc.edited();
+        assert_eq!(doc.autosave_at(), None);
+
+        doc.text = "new".into();
+        doc.edited();
+        doc.save().unwrap();
+        assert_eq!(doc.autosave_at(), None);
+
+        // While the disk version conflicts, autosave waits for the user's choice.
+        doc.text = "mine".into();
+        doc.edited();
+        fs::write(&path, "theirs").unwrap();
+        doc.check_disk();
+        assert_eq!(doc.autosave_at(), None);
+        doc.keep_mine();
+        assert!(doc.autosave_at().is_some());
+
+        doc.cancel_autosave();
+        assert_eq!(doc.autosave_at(), None);
+        assert!(doc.is_dirty());
     }
 
     #[test]

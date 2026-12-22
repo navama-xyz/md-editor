@@ -23,8 +23,26 @@ pub struct EditorView {
     pub content_end: f32,
 }
 
-pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, scroll_to: Option<f32>) -> EditorView {
+/// Draws the editor; `scroll_to` and `set_cursor` move the view and cursor first
+/// (scroll sync and session restore).
+pub fn show(
+    ui: &mut Ui,
+    doc: &mut Document,
+    cursor_out: &mut usize,
+    scroll_to: Option<f32>,
+    set_cursor: Option<usize>,
+) -> EditorView {
     let full_rect = ui.max_rect();
+    let text_id = egui::Id::unique(("editor_text", &doc.path));
+    if let Some(index) = set_cursor {
+        let index = index.min(doc.text.chars().count());
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
+        let at = egui::text::CCursor::new(index);
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(at)));
+        state.store(ui.ctx(), text_id);
+        ui.memory_mut(|m| m.request_focus(text_id));
+        *cursor_out = index;
+    }
     let mut area = egui::ScrollArea::vertical()
         .id_salt(("editor_scroll", &doc.path))
         .auto_shrink(false);
@@ -45,7 +63,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, scroll_to: 
                     ui.fonts_mut(|f| f.layout_job(job))
                 };
                 let output = TextEdit::multiline(&mut doc.text)
-                    .id_salt(("editor_text", &doc.path))
+                    .id(text_id)
                     .frame(Frame::NONE)
                     .margin(Margin { left: 0, right: 16, top: MARGIN_Y, bottom: MARGIN_Y })
                     .desired_width(f32::INFINITY)

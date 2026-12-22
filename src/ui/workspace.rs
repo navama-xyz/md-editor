@@ -3,6 +3,7 @@
 use eframe::egui::{self, Align2, Frame, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::{MdEditorApp, Pending, PendingChoice};
+use crate::session;
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
 use crate::sync::{Leader, Pairs};
@@ -38,9 +39,10 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
 
             let editor_view = ui
                 .scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
-                    let MdEditorApp { docs, active, cursor, scroll_sync, .. } = app;
+                    let MdEditorApp { docs, active, cursor, scroll_sync, restore_cursor, .. } = app;
                     let doc = active.and_then(|i| docs.get_mut(i))?;
-                    Some(editor::show(ui, doc, cursor, scroll_sync.set_editor.take()))
+                    let scroll_to = scroll_sync.set_editor.take();
+                    Some(editor::show(ui, doc, cursor, scroll_to, restore_cursor.take()))
                 })
                 .inner;
 
@@ -56,6 +58,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             let (Some(editor_view), Some(preview_view)) = (editor_view, preview_view) else {
                 return;
             };
+            app.editor_scroll = editor_view.scroll.offset;
             if let Some(href) = &preview_view.clicked {
                 app.follow_link(href);
             }
@@ -148,11 +151,14 @@ fn banner(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) -> Option<f32> {
     Some(banner::HEIGHT)
 }
 
-/// Screen 2a: no folder open yet.
+/// Screens 2a / 6a: no folder open yet, with the recent files below when there are any.
 fn welcome(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     let painter = ui.painter().clone();
     let cx = rect.center().x;
-    let top = rect.center().y - 132.0;
+    let rows = app.recent.len();
+    // With recent files the block moves up to make room for the list (design 6a).
+    let list_height = if rows == 0 { 0.0 } else { 21.0 + rows as f32 * ROW_HEIGHT + 8.0 };
+    let top = (rect.center().y - 132.0 - list_height / 2.0).max(rect.top() + 24.0);
 
     let logo = Rect::from_center_size(pos2(cx, top + 24.0), vec2(48.0, 48.0));
     painter.rect_filled(logo, 12, ACCENT);
@@ -187,4 +193,48 @@ fn welcome(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     if response.clicked() {
         app.open_folder_dialog(ui.ctx());
     }
+    if rows == 0 {
+        return;
+    }
+
+    // Recent files (FR-08)
+    let width = 480.0_f32.min(rect.width() - 48.0);
+    let left = cx - width / 2.0;
+    let label_y = top + 248.0;
+    painter.text(pos2(left, label_y), Align2::LEFT_TOP, "RECENT", ui_strong_font(11.0), TEXT_MUTED);
+    let list = Rect::from_min_size(pos2(left, label_y + 21.0), vec2(width, rows as f32 * ROW_HEIGHT + 8.0));
+    painter.rect(list, 8, PANEL, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+
+    let mut clicked = None;
+    for (i, entry) in app.recent.iter().enumerate() {
+        let row = Rect::from_min_size(
+            pos2(list.left() + 4.0, list.top() + 4.0 + i as f32 * ROW_HEIGHT),
+            vec2(list.width() - 8.0, ROW_HEIGHT),
+        );
+        let response = ui
+            .interact(row, ui.scope_id().with(("recent", i)), Sense::click())
+            .on_hover_text(entry.file.display().to_string())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.hovered() {
+            painter.rect_filled(row, 6, ROW_ACTIVE);
+        }
+        let name = entry.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder = entry.file.parent().map(session::tilde).unwrap_or_default();
+        let clip = painter.with_clip_rect(row.shrink2(vec2(12.0, 0.0)));
+        let name_rect = clip.text(pos2(row.left() + 12.0, row.center().y), Align2::LEFT_CENTER, name, ui_font(13.0), TEXT);
+        // The folder gives way to the name when space is short.
+        let folder_clip = painter.with_clip_rect(Rect::from_x_y_ranges(
+            (name_rect.right() + 16.0)..=(row.right() - 12.0),
+            row.y_range(),
+        ));
+        folder_clip.text(pos2(row.right() - 12.0, row.center().y), Align2::RIGHT_CENTER, folder, ui_font(12.0), TEXT_MUTED);
+        if response.clicked() {
+            clicked = Some(entry.clone());
+        }
+    }
+    if let Some(entry) = clicked {
+        app.open_recent(entry, ui.ctx());
+    }
 }
+
+const ROW_HEIGHT: f32 = 36.0;

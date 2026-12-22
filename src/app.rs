@@ -151,6 +151,8 @@ impl MdEditorApp {
         self.active = Some(index);
         self.cursor = 0;
         self.notice = None;
+        // Images that failed earlier get another try (FR-26).
+        self.preview.remote.forget_failures();
     }
 
     /// Follows a link clicked in the preview.

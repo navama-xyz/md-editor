@@ -116,12 +116,20 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             // Logo
             let logo = Rect::from_min_size(pos2(rect.left() + 52.0, mid_y - 12.0), vec2(24.0, 24.0));
             paint_logo(ui, logo);
-            painter.text(
+            let name = painter.text(
                 pos2(rect.left() + 86.0, mid_y),
                 Align2::LEFT_CENTER,
-                "md-editor",
+                APP_NAME,
                 ui_strong_font(14.0),
                 TEXT,
+            );
+            // Bottom-aligned with the name, so both sit on (about) one baseline.
+            painter.text(
+                pos2(name.right(), name.bottom() - 1.0),
+                Align2::LEFT_BOTTOM,
+                APP_DOMAIN,
+                ui_font(10.0),
+                TEXT_DIM,
             );
             // On the sidebar's edge, full height, so it continues the sidebar border.
             painter.vline(rect.left() + SIDEBAR_WIDTH - 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
@@ -203,6 +211,11 @@ fn draw_glyph(ui: &Ui, painter: &Painter, rect: Rect, label: &str, style: Glyph,
     let pos = rect.center() - galley.size() / 2.0;
     painter.galley(pos, galley, color);
 }
+
+/// The name shown next to the logo: the app, then its home in a smaller,
+/// dimmer type (like ".xyz" in the NAVAMA.xyz logo).
+const APP_NAME: &str = "md-editor";
+const APP_DOMAIN: &str = ".navama.xyz";
 
 const MENU_WIDTH: f32 = 260.0;
 const MENU_ITEM: f32 = 32.0;

@@ -1,6 +1,7 @@
 mod app;
 mod document;
 mod folder;
+mod markdown;
 mod picker;
 mod text_stats;
 mod theme;

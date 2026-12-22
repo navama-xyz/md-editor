@@ -23,6 +23,13 @@ pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x6B, 0x6E, 0x78);
 pub const LINE_NUMBER: Color32 = Color32::from_rgb(0x4A, 0x4D, 0x57);
 pub const TEXT_CODE: Color32 = Color32::from_rgb(0xB8, 0xBA, 0xC2);
 
+// Preview (design page "Phase 3 – Preview")
+pub const PREVIEW_TEXT: Color32 = Color32::from_rgb(0xC9, 0xCA, 0xD0);
+pub const PREVIEW_HEADING: Color32 = Color32::from_rgb(0xF0, 0xF0, 0xF2);
+pub const CODE_BLOCK_BG: Color32 = Color32::from_rgb(0x22, 0x23, 0x2A);
+pub const INLINE_CODE_BG: Color32 = Color32::from_rgb(0x2A, 0x2B, 0x32);
+pub const PLACEHOLDER_BG: Color32 = Color32::from_rgb(0x1E, 0x1F, 0x25);
+
 // Accent (Markdown-icon yellow)
 pub const ACCENT: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
 

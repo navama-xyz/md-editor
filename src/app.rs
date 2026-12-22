@@ -3,9 +3,11 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
 use crate::document::{DiskChange, Document};
-use crate::folder::FolderTree;
+use crate::folder::{self, FolderTree};
+use crate::markdown::{self, LinkTarget};
 use crate::picker::FolderPicker;
 use crate::watch::FolderWatcher;
+use crate::ui::preview::PreviewState;
 use crate::{text_stats, theme, ui};
 
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -43,12 +45,14 @@ pub struct MdEditorApp {
     /// Last error or warning, shown in the status bar.
     pub notice: Option<String>,
     pub pending: Option<Pending>,
+    pub preview: PreviewState,
     allow_close: bool,
 }
 
 impl MdEditorApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
+        egui_extras::install_image_loaders(&cc.egui_ctx);
         Self {
             folder: None,
             watcher: None,
@@ -59,6 +63,7 @@ impl MdEditorApp {
             cursor: 0,
             notice: None,
             pending: None,
+            preview: PreviewState::default(),
             allow_close: false,
         }
     }
@@ -143,6 +148,41 @@ impl MdEditorApp {
         self.active = Some(index);
         self.cursor = 0;
         self.notice = None;
+    }
+
+    /// Follows a link clicked in the preview.
+    pub fn follow_link(&mut self, href: &str) {
+        let Some(doc_path) = self.active_doc().map(|d| d.path.clone()) else {
+            return;
+        };
+        match markdown::resolve_link(href, &doc_path) {
+            Some(LinkTarget::Web(url)) => self.open_externally(&url),
+            Some(LinkTarget::Anchor(anchor)) => self.preview.scroll_to = Some(anchor),
+            Some(LinkTarget::File { path, anchor }) => {
+                if path.is_file() && folder::is_markdown(&path) {
+                    self.open_file(&path);
+                    self.preview.scroll_to = anchor;
+                } else if path.exists() {
+                    self.open_externally(&path.to_string_lossy());
+                } else {
+                    self.notice = Some(format!("Link target not found: {}", path.display()));
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Opens a URL or file with the desktop's default app.
+    fn open_externally(&mut self, target: &str) {
+        match std::process::Command::new("xdg-open").arg(target).spawn() {
+            Ok(mut child) => {
+                // Reap the helper process when it exits.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(e) => self.notice = Some(format!("Can't open {target}: {e}")),
+        }
     }
 
     pub fn save_active(&mut self) {

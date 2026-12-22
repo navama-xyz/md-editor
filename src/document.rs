@@ -88,6 +88,8 @@ pub struct Document {
     dirty: bool,
     /// Newer disk contents waiting for the user's choice (see `DiskChange::Conflict`).
     pending_disk: Option<String>,
+    /// Goes up whenever `text` changes, so views can cache work per revision.
+    revision: u64,
 }
 
 impl Document {
@@ -101,6 +103,7 @@ impl Document {
             bom: disk.bom,
             dirty: false,
             pending_disk: None,
+            revision: 0,
         })
     }
 
@@ -115,12 +118,17 @@ impl Document {
         self.dirty
     }
 
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub fn has_conflict(&self) -> bool {
         self.pending_disk.is_some()
     }
 
     /// Call after `text` was edited.
     pub fn edited(&mut self) {
+        self.revision += 1;
         self.dirty = self.text != self.saved_text;
     }
 
@@ -177,6 +185,7 @@ impl Document {
         } else {
             self.saved_text = disk.text.clone();
             self.text = disk.text;
+            self.revision += 1;
             DiskChange::Reloaded
         }
     }
@@ -187,6 +196,7 @@ impl Document {
             self.saved_text = disk.clone();
             self.text = disk;
             self.dirty = false;
+            self.revision += 1;
         }
     }
 

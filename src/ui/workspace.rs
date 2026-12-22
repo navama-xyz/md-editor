@@ -5,7 +5,7 @@ use eframe::egui::{self, Align2, Frame, Rect, Sense, Stroke, Ui, UiBuilder, pos2
 use crate::app::{MdEditorApp, Pending, PendingChoice};
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
-use crate::ui::editor;
+use crate::ui::{editor, preview};
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
     egui::CentralPanel::default()
@@ -42,17 +42,18 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 }
             });
 
-            let painter = ui.painter();
-            painter.vline(split_x + 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
-            painter.rect_filled(preview_rect, 0, PREVIEW_BG);
-            // Rendering Markdown is a later phase.
-            painter.text(
-                preview_rect.center(),
-                Align2::CENTER_CENTER,
-                "Preview comes in a later phase.",
-                ui_font(13.0),
-                TEXT_MUTED,
-            );
+            ui.painter()
+                .vline(split_x + 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
+            let clicked = {
+                let MdEditorApp { docs, active, preview, .. } = app;
+                match active.and_then(|i| docs.get(i)) {
+                    Some(doc) => preview::show(ui, preview_rect, preview, doc),
+                    None => None,
+                }
+            };
+            if let Some(href) = clicked {
+                app.follow_link(&href);
+            }
         });
 }
 

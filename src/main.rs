@@ -30,7 +30,8 @@ fn main() -> eframe::Result {
             .with_app_id("md-editor")
             .with_inner_size(session.window.unwrap_or([1280.0, 800.0]))
             .with_maximized(session.maximized)
-            .with_min_inner_size([800.0, 500.0]),
+            .with_min_inner_size([800.0, 500.0])
+            .with_icon(app_icon()),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: wgpu_options(),
         ..Default::default()
@@ -61,4 +62,22 @@ fn wgpu_options() -> eframe::WgpuConfiguration {
         setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
     }
     options
+}
+
+/// The window icon (design/icon). X11 shows it; on Wayland the compositor
+/// takes the icon of the installed .desktop file instead.
+fn app_icon() -> std::sync::Arc<egui::IconData> {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icons/md-editor.png"))
+        .unwrap_or_default();
+    std::sync::Arc::new(icon)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn app_icon_decodes() {
+        let icon = super::app_icon();
+        assert_eq!((icon.width, icon.height), (256, 256));
+        assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+    }
 }

@@ -1,4 +1,0 @@
-[net]
-# Fetch git dependencies (shared-libs-rust over SSH) with the system git,
-# so the usual SSH keys and agent work.
-git-fetch-with-cli = true

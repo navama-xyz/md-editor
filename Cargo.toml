@@ -7,7 +7,7 @@ rust-version = "1.95"
 
 [dependencies]
 # From github.com/zukigit/shared-libs-rust (a workspace of shared libraries).
-md2docx = { git = "ssh://git@github.com/zukigit/shared-libs-rust.git", rev = "535d951" }
+md2docx = { git = "https://github.com/zukigit/shared-libs-rust.git", rev = "535d951" }
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "wayland", "x11", "clipboard"] }
 egui_extras = { version = "0.38.1", default-features = false, features = ["file", "image"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

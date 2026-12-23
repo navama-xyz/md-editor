@@ -9,8 +9,14 @@ if [ ! -x dist/md-editor ]; then
     exit 1
 fi
 
-# The version lives in one place: Cargo.toml (RD D-041).
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+# The version tag given to the build (MD_EDITOR_VERSION, RD D-047), or
+# Cargo.toml's version (D-041).
+version=${MD_EDITOR_VERSION:-}
+version=${version#v}
+version=${version#V}
+if [ -z "$version" ]; then
+    version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+fi
 if [ -z "$version" ]; then
     echo "Could not read the version from Cargo.toml." >&2
     exit 1

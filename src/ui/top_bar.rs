@@ -243,6 +243,7 @@ enum MenuAction {
     Replace,
     Export(md2docx::PageSize),
     Settings,
+    About,
 }
 
 fn menu_frame() -> Frame {
@@ -358,6 +359,9 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
                 if plain_row(ui, "Settings…", Some("Ctrl+,"), true, &mut open) {
                     action = Some(MenuAction::Settings);
                 }
+                if plain_row(ui, "About md-editor", None, true, &mut open) {
+                    action = Some(MenuAction::About);
+                }
             });
         });
 
@@ -426,6 +430,7 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
         Some(MenuAction::OpenFolder) => app.open_folder_dialog(&ctx),
         Some(MenuAction::Recent(entry)) => app.open_recent(entry, &ctx),
         Some(MenuAction::Settings) => app.open_settings(),
+        Some(MenuAction::About) => app.open_about(),
         Some(MenuAction::Find) => app.open_find(false),
         Some(MenuAction::Replace) => app.open_find(true),
         Some(MenuAction::Export(page)) => app.export_docx(page, &ctx),

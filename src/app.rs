@@ -113,6 +113,8 @@ pub struct MdEditorApp {
     settings_modified: Option<SystemTime>,
     /// The settings window is open (design 10a).
     pub settings_open: bool,
+    /// The About window is open (FR-27).
+    pub about_open: bool,
     /// Monospace fonts on the system, listed the first time they are needed.
     mono_fonts: Option<Vec<String>>,
     /// The spell checker (phase 12) and which lines of the open file are code.
@@ -186,6 +188,7 @@ impl MdEditorApp {
             settings_path,
             settings_modified,
             settings_open: false,
+            about_open: false,
             mono_fonts: None,
             export_pending: None,
             speller: Speller::new(settings::path().and_then(|p| p.parent().map(|d| d.join("dictionary.txt")))),
@@ -603,6 +606,16 @@ impl MdEditorApp {
     pub fn open_settings(&mut self) {
         self.menu_open = false;
         self.settings_open = true;
+    }
+
+    pub fn open_about(&mut self) {
+        self.menu_open = false;
+        self.about_open = true;
+    }
+
+    /// Opens a web page in the default browser.
+    pub fn open_url(&mut self, url: &str) {
+        self.open_externally(url);
     }
 
     /// Changes the settings, applies them (fonts only when the font changed)
@@ -1133,6 +1146,7 @@ impl eframe::App for MdEditorApp {
         ui::workspace::show(ui, self);
         ui::spell_menu::show(&ctx, self);
         ui::settings_window::show(&ctx, self);
+        ui::about_window::show(&ctx, self);
 
         self.autosave(&ctx);
         self.track_session(&ctx);

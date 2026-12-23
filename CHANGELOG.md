@@ -51,6 +51,11 @@ The first version, 0.1.0, built phase by phase from the requirements document
   Stream and Fedora, with an applications menu entry and icons. It is built
   in two containers (Podman or Docker) with `scripts/build-rpm.sh`.
 
+- An About window (☰ menu → About md-editor, or the version at the right end
+  of the status bar) with the version, NAVAMA.xyz and links.
+- The version can be set when compiling: `MD_EDITOR_VERSION=v0.2.0 cargo build`
+  or `scripts/build-rpm.sh v0.2.0`; otherwise it is the one in `Cargo.toml`.
+
 ### Changed
 
 - Remote images are downloaded with rustls instead of the system's OpenSSL,

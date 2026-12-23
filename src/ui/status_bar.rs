@@ -1,9 +1,10 @@
 //! Bottom status bar: save state (or the latest notice) on the left, document info on the right.
 
-use eframe::egui::{self, Align2, Frame, Stroke, Ui, pos2};
+use eframe::egui::{self, Align2, CursorIcon, Frame, Sense, Stroke, Ui, pos2};
 
 use crate::app::MdEditorApp;
 use crate::theme::*;
+use crate::version::version;
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
     egui::Panel::bottom("status_bar")
@@ -12,6 +13,8 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
         .frame(Frame::new().fill(PANEL))
         .show(ui, |ui| {
             let rect = ui.max_rect();
+            // The version at the right end opens the About window (FR-28, design 16b).
+            let version_left = version_button(ui, app, rect);
             let painter = ui.painter();
             let mid_y = rect.center().y;
             painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, BORDER));
@@ -46,10 +49,32 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 doc.line_ending.label().to_owned(),
                 "Markdown".to_owned(),
             ];
-            let mut x = rect.right() - 16.0;
+            let mut x = version_left - 16.0;
             for item in items.iter().rev() {
                 let r = painter.text(pos2(x, mid_y), Align2::RIGHT_CENTER, item, ui_font(11.0), TEXT_DIM);
                 x = r.left() - 16.0;
             }
         });
+}
+
+/// Draws "v0.1.0" at the right end; a click opens About. Returns the left
+/// edge of its divider, where the document info ends.
+fn version_button(ui: &mut Ui, app: &mut MdEditorApp, rect: egui::Rect) -> f32 {
+    let mid_y = rect.center().y;
+    let galley = ui.painter().layout_no_wrap(format!("v{}", version()), ui_font(11.0), TEXT_MUTED);
+    let text = Align2::RIGHT_CENTER.anchor_size(pos2(rect.right() - 16.0, mid_y), galley.size());
+    let response = ui
+        .interact(text.expand2(egui::vec2(6.0, 4.0)), ui.scope_id().with("version"), Sense::click())
+        .on_hover_text("About md-editor");
+    let color = if response.hovered() { TEXT } else { TEXT_MUTED };
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    ui.painter().galley(text.min, galley, color);
+    if response.clicked() {
+        app.open_about();
+    }
+    let divider_x = text.left() - 11.0;
+    ui.painter().vline(divider_x, (mid_y - 6.0)..=(mid_y + 6.0), Stroke::new(1.0, BORDER));
+    divider_x
 }

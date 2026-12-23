@@ -38,14 +38,16 @@ Markdown.
 The `.rpm`, with Podman or Docker only:
 
 ```sh
-scripts/build-rpm.sh        # → dist/md-editor-<version>-linux-x86_64.rpm
+scripts/build-rpm.sh v0.2.0   # → dist/md-editor-0.2.0-linux-x86_64.rpm
 ```
 
 From source (Rust 1.95+):
 
 ```sh
-cargo run --release
+MD_EDITOR_VERSION=v0.2.0 cargo build --release
 ```
+
+The version tag is optional; without it the version comes from `Cargo.toml`.
 
 <details>
 <summary>Keyboard shortcuts</summary>

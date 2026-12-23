@@ -1,3 +1,4 @@
+pub mod about_window;
 pub mod banner;
 pub mod editor;
 pub mod find_bar;

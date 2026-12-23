@@ -137,7 +137,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .max_redirects(MAX_REDIRECTS)
-        .user_agent(concat!("md-editor/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("md-editor/{}", crate::version::version()))
         .tls_config(
             TlsConfig::builder()
                 // rustls is built into the binary, so it runs on systems with

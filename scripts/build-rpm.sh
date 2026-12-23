@@ -8,6 +8,10 @@
 #            the app and names the .rpm. Without it, Cargo.toml's version.
 # Set CONTAINER_ENGINE=docker (or podman) to choose; by default Podman is
 # used when installed, otherwise Docker.
+#
+# The two containers run ready-made images from Docker Hub (RD D-048), which
+# are pulled, not built. To try images built locally from dockerfiles/, set
+# BUILD_IMAGE and RPM_IMAGE, e.g. BUILD_IMAGE=localhost/md-editor-build.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -41,15 +45,33 @@ if [ "$engine" = docker ]; then
     run="$run -e HOST_UID=$(id -u) -e HOST_GID=$(id -g)"
 fi
 
-echo "==> Preparing the containers ($engine)"
-$engine build -t md-editor-build -f dockerfiles/build.Dockerfile dockerfiles
-$engine build -t md-editor-rpm -f dockerfiles/rpm.Dockerfile dockerfiles
+build_image=${BUILD_IMAGE:-docker.io/zukidocker/navama:md-editor-build}
+rpm_image=${RPM_IMAGE:-docker.io/zukidocker/navama:md-editor-rpm}
+
+echo "==> Getting the container images ($engine)"
+for image in "$build_image" "$rpm_image"; do
+    case "$image" in
+        localhost/*) ;;  # built on this machine: nothing to pull
+        *)
+            if ! $engine pull -q "$image" >/dev/null; then
+                # Offline, or a stale Docker Hub login: use the copy here, if any.
+                if $engine image exists "$image" 2>/dev/null || $engine image inspect "$image" >/dev/null 2>&1; then
+                    echo "Could not pull $image; using the copy on this machine." >&2
+                else
+                    echo "Could not pull $image." >&2
+                    echo "If you are logged in to docker.io, try: $engine logout docker.io" >&2
+                    exit 1
+                fi
+            fi
+            ;;
+    esac
+done
 
 echo "==> 1/2 Compiling md-editor ${version:-(version from Cargo.toml)}"
 # Downloaded crates are kept in a volume, so later builds don't fetch them again.
-$run -v md-editor-cargo-registry:/opt/cargo/registry md-editor-build
+$run -v md-editor-cargo-registry:/opt/cargo/registry "$build_image"
 
 echo "==> 2/2 Building the .rpm"
-$run md-editor-rpm
+$run "$rpm_image"
 
 ls -l dist/*.rpm

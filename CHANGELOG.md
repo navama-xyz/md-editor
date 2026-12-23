@@ -7,7 +7,7 @@ All notable changes to md-editor are listed here. The format follows
 ## [Unreleased]
 
 The first version, 0.1.0, built phase by phase from the requirements document
-(`docs/RD_v0.2_2026-12-23.docx`).
+(`docs/RD_v0.3_2026-12-23.docx`).
 
 ### Added
 
@@ -55,6 +55,10 @@ The first version, 0.1.0, built phase by phase from the requirements document
   of the status bar) with the version, NAVAMA.xyz and links.
 - The version can be set when compiling: `MD_EDITOR_VERSION=v0.2.0 cargo build`
   or `scripts/build-rpm.sh v0.2.0`; otherwise it is the one in `Cargo.toml`.
+
+- CI on GitHub Actions runs the tests and a release build on every push.
+  Pushing a version tag (`v0.1.0`) builds the `.rpm` and drafts a GitHub
+  Release with it and its SHA-256 checksum.
 
 ### Changed
 

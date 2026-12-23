@@ -163,7 +163,8 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Draws the app logo (the app icon, design 14a) so its tile fills `rect`.
+/// Draws the app logo (the app icon without the band, design 14b; RD D-055)
+/// so its tile fills `rect`.
 /// The icon images have a transparent margin of 32/448 of the tile's size.
 pub fn paint_logo(ui: &egui::Ui, rect: egui::Rect) {
     let pixels = rect.width() * ui.ctx().pixels_per_point();

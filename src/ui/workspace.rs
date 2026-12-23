@@ -1,13 +1,16 @@
-//! Central area: welcome screen, or the editor and preview (split 50/50) with an optional banner.
+//! Central area: welcome screen, or the editor and preview with an optional
+//! banner. Split view puts them side by side at the saved ratio; Editor or
+//! Preview view shows one, with a grip for the other (RD v0.4 FR-29, FR-30).
 
 use eframe::egui::{self, Align2, Frame, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::{MdEditorApp, Pending, PendingChoice};
+use crate::layout::{self, Drag, Grip, View};
 use crate::{outline, session};
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
 use crate::sync::{Leader, Pairs};
-use crate::ui::{editor, find_bar, path_bar, preview};
+use crate::ui::{editor, find_bar, panes, path_bar, preview};
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
     egui::CentralPanel::default()
@@ -38,14 +41,15 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 return;
             }
 
-            let split_x = (rect.left() + rect.width() / 2.0).round();
-            let mut editor_rect = Rect::from_min_max(rect.min, pos2(split_x, rect.bottom()));
-            let preview_rect = Rect::from_min_max(pos2(split_x + 1.0, rect.top()), rect.max);
+            let ctx = ui.ctx().clone();
+            let panes = panes_layout(app, rect);
+            let mut editor_rect = panes.editor;
+            app.layout.set_split_area(panes.area.left(), panes.area.right());
 
             // Find bar over the editor column (design 9a); its actions apply
             // before the editor draws, so highlights and selection are current.
             let mut find_action = app.find_action.take();
-            if app.find.open {
+            if let (true, Some(editor_rect)) = (app.find.open, editor_rect.as_mut()) {
                 let bar = Rect::from_min_size(editor_rect.min, vec2(editor_rect.width(), app.find.height()));
                 let action = ui
                     .scope_builder(UiBuilder::new().max_rect(bar).id_salt("find_bar"), |ui| {
@@ -63,48 +67,74 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             }
 
             let misspelled = app.misspelled_in_view();
-            let editor_view = ui
-                .scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
-                    let MdEditorApp { docs, active, cursor, scroll_sync, set_selection, find, settings, .. } = app;
-                    let doc = active.and_then(|i| docs.get_mut(i))?;
-                    let (matches, current) =
-                        if find.open { (&find.matches[..], find.current) } else { (&[][..], None) };
-                    let input = editor::EditorInput {
-                        scroll_to: scroll_sync.set_editor.take(),
-                        select: set_selection.take(),
-                        matches,
-                        current,
-                        wrap: settings.word_wrap,
-                        font_size: settings.editor_font_size,
-                        misspelled: &misspelled,
-                    };
-                    Some(editor::show(ui, doc, cursor, input))
-                })
-                .inner;
+            let editor_view = match editor_rect {
+                Some(editor_rect) => {
+                    ui.scope_builder(UiBuilder::new().max_rect(editor_rect).id_salt("editor"), |ui| {
+                        let MdEditorApp { docs, active, cursor, scroll_sync, set_selection, find, settings, .. } = app;
+                        let doc = active.and_then(|i| docs.get_mut(i))?;
+                        let (matches, current) =
+                            if find.open { (&find.matches[..], find.current) } else { (&[][..], None) };
+                        let input = editor::EditorInput {
+                            scroll_to: scroll_sync.set_editor.take(),
+                            select: set_selection.take(),
+                            matches,
+                            current,
+                            wrap: settings.word_wrap,
+                            font_size: settings.editor_font_size,
+                            misspelled: &misspelled,
+                        };
+                        Some(editor::show(ui, doc, cursor, input))
+                    })
+                    .inner
+                }
+                None => {
+                    // The editor is closed: what was waiting for it applies now,
+                    // so it doesn't hold up the session (FR-07).
+                    app.scroll_sync.set_editor = None;
+                    if let Some(sel) = app.set_selection.take() {
+                        app.cursor = sel.start;
+                    }
+                    None
+                }
+            };
 
-            ui.painter()
-                .vline(split_x + 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
             app.preview.text_size = app.settings.preview_text_size;
             let preview_view = {
                 let MdEditorApp { docs, active, preview, scroll_sync, .. } = app;
-                active.and_then(|i| docs.get(i)).map(|doc| {
-                    preview::show(ui, preview_rect, preview, doc, scroll_sync.set_preview.take())
-                })
+                let doc = active.and_then(|i| docs.get(i));
+                match (panes.preview, doc) {
+                    (Some(preview_rect), Some(doc)) => {
+                        Some(preview::show(ui, preview_rect, preview, doc, scroll_sync.set_preview.take()))
+                    }
+                    (None, Some(doc)) => {
+                        // Closed, but still parsed: the outline comes from it.
+                        preview.update(doc, ui.ctx());
+                        scroll_sync.set_preview = None;
+                        None
+                    }
+                    _ => None,
+                }
             };
+            divider_and_grips(ui, &ctx, app, &panes);
 
-            let (Some(editor_view), Some(preview_view)) = (editor_view, preview_view) else {
+            if let Some(preview_view) = &preview_view {
+                if let Some(href) = &preview_view.clicked {
+                    app.follow_link(href);
+                }
+                app.preview_blocks = preview_view.blocks.clone();
+            }
+            let Some(editor_view) = editor_view else {
                 return;
             };
+            if let (Some(preview_rect), Some(preview_view)) = (panes.preview, &preview_view) {
+                sync_scroll(ui, app, preview_rect, &editor_view, preview_view);
+            }
             app.editor_scroll = editor_view.scroll.offset;
             if let Some((index, pos)) = editor_view.context_click {
                 app.editor_context_click(index, pos, &misspelled);
             }
             app.editor_viewport = editor_view.viewport_height;
             app.selection = editor_view.selection;
-            if let Some(href) = &preview_view.clicked {
-                app.follow_link(href);
-            }
-            sync_scroll(ui, app, preview_rect, &editor_view, &preview_view);
             // Lines in view, for the outline's current section. The top is taken a
             // little below the edge, so a heading the outline jumped to counts as in view.
             let scroll = editor_view.scroll;
@@ -118,6 +148,95 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             app.editor_focus_line = outline::focus_line(top_line, bottom_line, cursor_line, at_end);
             app.editor_line_tops = editor_view.line_tops;
         });
+}
+
+/// Where the editor, the divider and the preview go (RD v0.4, design 18a–18i).
+struct Panes {
+    /// The space the divider moves in: `rect` without a closed pane's line.
+    area: Rect,
+    editor: Option<Rect>,
+    preview: Option<Rect>,
+    /// The divider's 1-point line, in Split view.
+    divider: Option<f32>,
+    /// The line a closed editor (left) or preview (right) leaves, with its grip.
+    closed: Option<(Grip, Rect)>,
+}
+
+fn panes_layout(app: &MdEditorApp, rect: Rect) -> Panes {
+    let dragged = app.layout.split_drag_editor();
+    // While the divider (or a grip) is dragged, both sides show.
+    let view = if dragged.is_some() { View::Split } else { app.layout.saved.view };
+    let mut area = rect;
+    let mut closed = None;
+    match view {
+        View::Preview => {
+            // Beside the hidden sidebar's grip, the editor's line sits further
+            // in, so the two grips don't touch (design 18i).
+            let left = rect.left() + if app.layout.sidebar_shown() { 0.0 } else { 8.0 };
+            let line = Rect::from_x_y_ranges(left..=(left + panes::EDGE), rect.y_range());
+            area.min.x = line.right();
+            closed = Some((Grip::Editor, line));
+        }
+        View::Editor => {
+            let line = Rect::from_x_y_ranges((rect.right() - panes::EDGE)..=rect.right(), rect.y_range());
+            area.max.x = line.left();
+            closed = Some((Grip::Preview, line));
+        }
+        View::Split => {}
+    }
+    let (editor, preview, divider) = match view {
+        View::Split => {
+            let total = area.width();
+            let width = dragged.unwrap_or_else(|| layout::editor_width(app.layout.saved.ratio, total));
+            let x = (area.left() + width.clamp(1.0, (total - 2.0).max(1.0))).round();
+            (
+                Some(Rect::from_min_max(area.min, pos2(x, area.bottom()))),
+                Some(Rect::from_min_max(pos2(x + 1.0, area.top()), area.max)),
+                Some(x),
+            )
+        }
+        View::Editor => (Some(area), None, None),
+        View::Preview => (None, Some(area), None),
+    };
+    Panes { area, editor, preview, divider, closed }
+}
+
+/// The divider with its handle, the veil and hint while a drag would close a
+/// side, and a closed pane's line and grip (FR-30, FR-35).
+fn divider_and_grips(ui: &Ui, ctx: &egui::Context, app: &mut MdEditorApp, panes: &Panes) {
+    if let Some(x) = panes.divider {
+        ui.painter().vline(x + 0.5, panes.area.y_range(), Stroke::new(1.0, BORDER));
+        panes::divider(ctx, &mut app.layout, x, panes.area);
+        let closing = app
+            .layout
+            .split_drag_editor()
+            .and_then(|editor| layout::split_closing(editor, panes.area.width()));
+        let target = match closing {
+            Some(View::Preview) => panes.editor.map(|r| (r, "Release to close the editor", true)),
+            Some(View::Editor) => panes.preview.map(|r| (r, "Release to close the preview", false)),
+            _ => None,
+        };
+        if let Some((rect, text, right_of)) = target {
+            panes::veil(ctx, rect);
+            let y = ctx.input(|i| i.pointer.latest_pos()).map_or(panes.area.center().y, |p| p.y);
+            panes::hint(ctx, pos2(x, y), right_of, text);
+        }
+    }
+    if let Some((grip, line)) = panes.closed {
+        ui.painter().rect_filled(line, 0, BORDER);
+        let (tooltip, inward) = match grip {
+            Grip::Editor => ("Drag to open the editor", true),
+            _ => ("Drag to open the preview", false),
+        };
+        match panes::grip(ctx, &mut app.layout, grip, panes::GripPlace { line, inward }, tooltip) {
+            panes::GripAction::Click => app.set_view(View::Split, ctx),
+            panes::GripAction::Drag(x) => {
+                let area = Drag::Split { left: panes.area.left(), right: panes.area.right() };
+                app.layout.start_drag(area, x);
+            }
+            panes::GripAction::None => {}
+        }
+    }
 }
 
 /// Keeps the two panes at the same place in the document (FR-02).

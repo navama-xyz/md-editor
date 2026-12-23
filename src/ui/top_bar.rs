@@ -47,12 +47,10 @@ const TOOLBAR: &[Tool] = &[
     Tool::Button { label: "![]", tip: "Image", width: 32.0, style: Glyph::Mono, format: Format::Image },
 ];
 
-/// Where the toolbar starts, from the bar's left edge: just past the divider
-/// on the sidebar's edge (design 9a).
-const TOOLBAR_LEFT: f32 = SIDEBAR_WIDTH + 16.0;
-/// Room kept on the right for the search button.
-const SEARCH_ROOM: f32 = 12.0 + 28.0 + GAP;
-const GAP: f32 = 16.0;
+/// Where the toolbar starts, past the divider (design 9a).
+const TOOLBAR_GAP: f32 = 16.0;
+/// Room kept on the right of the toolbar (there is no search button: RD v0.4 FR-36).
+const RIGHT_ROOM: f32 = 12.0;
 const BUTTON_GAP: f32 = 4.0;
 const SEPARATOR_WIDTH: f32 = 9.0;
 
@@ -78,8 +76,8 @@ fn toolbar_width(groups: usize) -> f32 {
 
 /// Toolbar left edge and how many groups fit before `max_right`: in a narrow
 /// window, whole groups are dropped from the right.
-fn toolbar_layout(bar_left: f32, max_right: f32) -> (f32, usize) {
-    let x = bar_left + TOOLBAR_LEFT;
+fn toolbar_layout(divider: f32, max_right: f32) -> (f32, usize) {
+    let x = divider + TOOLBAR_GAP;
     let groups = TOOLBAR.split(|t| matches!(t, Tool::Separator)).count();
     let shown = (0..=groups).rev().find(|&g| x + toolbar_width(g) <= max_right).unwrap_or(0);
     (x, shown)
@@ -131,10 +129,12 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 ui_font(10.0),
                 TEXT_DIM,
             );
-            // On the sidebar's edge, full height, so it continues the sidebar border.
-            painter.vline(rect.left() + SIDEBAR_WIDTH - 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
+            // On the sidebar's edge, full height, so it continues the sidebar border;
+            // it stays clear of the name when the sidebar is narrow or hidden.
+            let divider = rect.left() + app.layout.top_bar_divider(rect.left());
+            painter.vline(divider - 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
 
-            let (toolbar_x, shown) = toolbar_layout(rect.left(), rect.right() - SEARCH_ROOM);
+            let (toolbar_x, shown) = toolbar_layout(divider, rect.right() - RIGHT_ROOM);
 
             // The toolbar only makes sense with a file open.
             let enabled = app.active_doc().is_some();
@@ -166,24 +166,6 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                     }
                     x += width + BUTTON_GAP;
                 }
-            }
-
-            // Search button (design 9a): opens and closes the find bar.
-            let search = Rect::from_min_size(pos2(rect.right() - 40.0, mid_y - 14.0), vec2(28.0, 28.0));
-            let sense = if enabled { Sense::click() } else { Sense::hover() };
-            let response = ui
-                .interact(search, ui.scope_id().with("search"), sense)
-                .on_hover_text("Find (Ctrl+F)");
-            let lit = enabled && (app.find.open || response.hovered());
-            if lit {
-                painter.rect_filled(search, 6, ROW_ACTIVE);
-            }
-            let color = if !enabled { TEXT_DIM.gamma_multiply(0.35) } else if lit { TEXT } else { TEXT_DIM };
-            let lens = search.center() + vec2(-1.5, -1.5);
-            painter.circle_stroke(lens, 4.5, Stroke::new(1.5, color));
-            painter.line_segment([lens + vec2(3.3, 3.3), lens + vec2(6.5, 6.5)], Stroke::new(1.5, color));
-            if response.clicked() {
-                app.toggle_find();
             }
 
             if app.menu_open {
@@ -455,15 +437,16 @@ mod tests {
 
     #[test]
     fn whole_toolbar_fits_even_at_minimum_width() {
-        assert_eq!(toolbar_layout(0.0, 1280.0 - SEARCH_ROOM), (TOOLBAR_LEFT, 3));
-        assert_eq!(toolbar_layout(0.0, 800.0 - SEARCH_ROOM).1, 3);
+        assert_eq!(toolbar_layout(240.0, 1280.0 - RIGHT_ROOM), (240.0 + TOOLBAR_GAP, 3));
+        assert_eq!(toolbar_layout(240.0, 800.0 - RIGHT_ROOM).1, 3);
     }
 
     #[test]
     fn narrow_space_drops_groups_from_the_right() {
         let all = toolbar_width(3);
-        assert_eq!(toolbar_layout(0.0, TOOLBAR_LEFT + all).1, 3);
-        assert_eq!(toolbar_layout(0.0, TOOLBAR_LEFT + all - 1.0).1, 2);
-        assert_eq!(toolbar_layout(0.0, TOOLBAR_LEFT + 10.0).1, 0);
+        let left = 240.0 + TOOLBAR_GAP;
+        assert_eq!(toolbar_layout(240.0, left + all).1, 3);
+        assert_eq!(toolbar_layout(240.0, left + all - 1.0).1, 2);
+        assert_eq!(toolbar_layout(240.0, left + 10.0).1, 0);
     }
 }

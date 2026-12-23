@@ -5,6 +5,7 @@ mod export;
 mod find;
 mod folder;
 mod fonts;
+mod layout;
 mod markdown;
 mod outline;
 mod paste;

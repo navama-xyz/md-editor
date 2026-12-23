@@ -40,7 +40,6 @@ pub const ACCENT: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
 // Sizes from the design
 pub const TOP_BAR_HEIGHT: f32 = 44.0;
 pub const STATUS_BAR_HEIGHT: f32 = 24.0;
-pub const SIDEBAR_WIDTH: f32 = 240.0;
 
 /// Font family for semi-bold UI text (Inter SemiBold).
 pub fn ui_strong() -> FontFamily {

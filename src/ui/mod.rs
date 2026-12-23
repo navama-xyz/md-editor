@@ -2,6 +2,7 @@ pub mod about_window;
 pub mod banner;
 pub mod editor;
 pub mod find_bar;
+pub mod panes;
 pub mod path_bar;
 pub mod preview;
 pub mod settings_window;

@@ -6,7 +6,9 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
-The first version, 0.1.0, built phase by phase from the requirements document
+## [0.1.0] - 2026-12-23
+
+The first version, built phase by phase from the requirements document
 (`docs/RD_v0.3_2026-12-23.docx`).
 
 ### Added

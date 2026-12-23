@@ -1,10 +1,10 @@
 # Container 2 of 2: packages dist/md-editor (made by build.Dockerfile) into
 # dist/md-editor-<version>-linux-x86_64.rpm (RD NFR-06, NFR-07).
 #
-# Run from the repository root, after the build container
-# (scripts/build-rpm.sh does all of this):
-#   podman build -t md-editor-rpm -f dockerfiles/rpm.Dockerfile dockerfiles
-#   podman run --rm -v "$PWD":/src:z md-editor-rpm
+# scripts/build-rpm.sh runs the published image built from this file,
+# docker.io/zukidocker/navama:md-editor-rpm (RD D-048). To rebuild it (the
+# owner pushes it), from the repository root:
+#   podman build -t docker.io/zukidocker/navama:md-editor-rpm -f dockerfiles/rpm.Dockerfile dockerfiles
 
 FROM docker.io/library/almalinux:9
 

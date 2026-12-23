@@ -16,6 +16,30 @@ On RHEL 9+, AlmaLinux, Rocky Linux, CentOS Stream 9+ or Fedora:
 sudo dnf install ./md-editor-0.1.0-linux-x86_64.rpm
 ```
 
+<details>
+<summary>Files it installs</summary>
+
+| File | What |
+|---|---|
+| `/usr/bin/md-editor` | The app |
+| `/usr/share/applications/md-editor.desktop` | Applications menu entry |
+| `/usr/share/icons/hicolor/{16x16,24x24,32x32,48x48,64x64}/apps/md-editor.png` | Small icons |
+| `/usr/share/icons/hicolor/{128x128,256x256,512x512}/apps/md-editor.png` | Large icons |
+| `/usr/share/icons/hicolor/scalable/apps/md-editor.svg` | Scalable icon |
+| `/usr/share/licenses/md-editor/` | Licenses: `LICENSE`, `Inter-LICENSE.txt`, `Hack-LICENSE.md`, `LICENSE-en_US.txt` |
+| `/usr/share/doc/md-editor/README.md` | This README |
+
+The app also keeps your own files, which `sudo dnf remove md-editor` leaves:
+
+| File | What |
+|---|---|
+| `~/.config/md-editor/settings.toml` | Settings |
+| `~/.config/md-editor/dictionary.txt` | Words added to the spell checker |
+| `~/.local/state/md-editor/` | Last session and recent files |
+| `~/.cache/md-editor/images/` | Downloaded preview images |
+
+</details>
+
 ## Features
 
 **Find and replace**, with regular expressions.
@@ -35,7 +59,7 @@ Markdown.
 
 ## Build
 
-The `.rpm`, with Podman or Docker only:
+The `.rpm`, with Podman or Docker only (it uses ready-made build containers):
 
 ```sh
 scripts/build-rpm.sh v0.2.0   # → dist/md-editor-0.2.0-linux-x86_64.rpm

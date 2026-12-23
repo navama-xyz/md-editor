@@ -1,0 +1,39 @@
+# Release: pushing a version tag such as v0.1.0 builds
+# md-editor-0.1.0-linux-x86_64.rpm with the published containers (RD D-047,
+# D-048) and creates a draft GitHub Release with it. The owner checks the
+# draft and publishes it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  rpm:
+    name: Build the .rpm and draft the release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the .rpm
+        run: scripts/build-rpm.sh "$GITHUB_REF_NAME"
+        env:
+          CONTAINER_ENGINE: docker
+
+      - name: Checksum
+        run: cd dist && sha256sum *.rpm > SHA256SUMS
+
+      - name: Release notes from CHANGELOG.md
+        run: scripts/release-notes.sh "$GITHUB_REF_NAME" > release-notes.md
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.rpm dist/SHA256SUMS \
+            --draft \
+            --title "md-editor ${GITHUB_REF_NAME#v}" \
+            --notes-file release-notes.md

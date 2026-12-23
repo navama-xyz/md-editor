@@ -1,11 +1,10 @@
-# CI (RD NFR-05): runs the tests and a release build on every push, and on
-# pull requests to main. Formatting and clippy checks are not run for now.
+# CI (RD D-049): runs the tests and a release build on every push to main
+# (that is, after a pull request is merged). Formatting and clippy checks
+# are not run for now.
 name: CI
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
     branches: [main]
 
 jobs:

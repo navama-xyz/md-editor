@@ -56,7 +56,7 @@ The first version, 0.1.0, built phase by phase from the requirements document
 - The version can be set when compiling: `MD_EDITOR_VERSION=v0.2.0 cargo build`
   or `scripts/build-rpm.sh v0.2.0`; otherwise it is the one in `Cargo.toml`.
 
-- CI on GitHub Actions runs the tests and a release build on every push.
+- CI on GitHub Actions runs the tests and a release build on every push to main.
   Pushing a version tag (`v0.1.0`) builds the `.rpm` and drafts a GitHub
   Release with it and its SHA-256 checksum.
 

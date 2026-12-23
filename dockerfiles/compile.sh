@@ -4,6 +4,9 @@
 set -eu
 cd /src
 
+# MD_EDITOR_VERSION, when set, is the version compiled into the app (D-047).
+echo "Version: ${MD_EDITOR_VERSION:-from Cargo.toml}"
+
 # A target folder of its own, so the container's build never mixes with
 # builds made on the host (which may link a newer glibc).
 cargo build --release --locked --target-dir target/container

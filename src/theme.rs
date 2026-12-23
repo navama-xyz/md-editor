@@ -169,8 +169,10 @@ pub fn paint_logo(ui: &egui::Ui, rect: egui::Rect) {
     let pixels = rect.width() * ui.ctx().pixels_per_point();
     let (uri, bytes): (&str, &'static [u8]) = if pixels <= 56.0 {
         ("bytes://md-editor-logo-64.png", include_bytes!("../assets/icons/logo-64.png"))
-    } else {
+    } else if pixels <= 112.0 {
         ("bytes://md-editor-logo-128.png", include_bytes!("../assets/icons/logo-128.png"))
+    } else {
+        ("bytes://md-editor-logo-256.png", include_bytes!("../assets/icons/md-editor.png"))
     };
     let margin = rect.width() * 32.0 / 448.0;
     egui::Image::from_bytes(uri, bytes).paint_at(ui, rect.expand(margin));

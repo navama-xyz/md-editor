@@ -17,6 +17,7 @@ mod sync;
 mod text_stats;
 mod theme;
 mod ui;
+mod version;
 mod watch;
 
 use eframe::egui;

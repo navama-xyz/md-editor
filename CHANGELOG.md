@@ -4,7 +4,7 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-24
 
 Phase 18, from the requirements document `docs/RD_v0.4_2026-12-24.docx`.
 

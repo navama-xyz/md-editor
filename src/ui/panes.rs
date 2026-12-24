@@ -31,17 +31,14 @@ pub fn update_drag(ctx: &Context, layout: &mut Layout) {
     if layout.drag().is_none() {
         return;
     }
-    let origin = ctx.content_rect().left();
     let (pos, down) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
     if let Some(pos) = pos {
-        layout.drag_to(pos.x, origin, now(ctx));
+        layout.drag_to(pos.x);
     }
-    if layout.drag().is_none() {
-        // Dragged left of the minimum: the sidebar just hid (FR-31).
-    } else if down {
+    if down {
         ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
     } else {
-        layout.end_drag(origin);
+        layout.end_drag(ctx.content_rect().left(), now(ctx));
     }
     ctx.request_repaint();
 }

@@ -6,7 +6,7 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
-Phase 19, from the requirements document `docs/RD_v0.5_2026-12-24.docx`.
+Phase 19, from the requirements document `docs/RD_v0.6_2026-12-24.docx`.
 
 ### Changed
 
@@ -15,8 +15,11 @@ Phase 19, from the requirements document `docs/RD_v0.5_2026-12-24.docx`.
   closed and reopened only with the Split | Editor | Preview switch or
   Ctrl+Alt+1 / 2 / 3, and a closed pane leaves no grip behind.
 - The sidebar is 240–480 px wide, so its edge always lines up with the divider
-  in the top bar. Dragging its edge left of 240 px hides it at once, while
-  still dragging.
+  in the top bar. While you drag its edge it follows the pointer all the way
+  to the window edge; let go left of 240 px and it slides closed.
+- The sidebar slides open and closed in a quarter of a second, instead of
+  appearing or disappearing at once: after a drag, with Ctrl+\\, and when the
+  edge line is clicked.
 - While the sidebar is hidden, the whole left window edge opens it: a thin
   line from top to bottom instead of a grip. Hovering anywhere on it lights up
   the whole line; click it to open the sidebar at its last width, or drag it

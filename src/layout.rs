@@ -1,8 +1,9 @@
 //! Layout of the window's panes (RD v0.5, phase 19): which of the editor and
 //! preview are shown (FR-29), the fixed 50 / 50 split (FR-30), the sidebar's
-//! width and whether it is shown (FR-31, FR-32), and the line along the left
+//! width and whether it is shown (FR-31, FR-32), the line along the left
 //! window edge that stands in for the hidden sidebar and dims when not in use
-//! (FR-35).
+//! (FR-35), and how long the sidebar takes to slide open or closed (RD v0.6
+//! FR-37).
 //!
 //! The rules live here as plain functions on widths, so they can be tested;
 //! `ui::panes` draws the handles and feeds pointer positions in.
@@ -12,6 +13,8 @@
 pub const SIDEBAR_DEFAULT: f32 = 240.0;
 pub const SIDEBAR_MIN: f32 = SIDEBAR_DEFAULT;
 pub const SIDEBAR_MAX: f32 = 480.0;
+/// Seconds the sidebar takes to slide open or closed (FR-37, D-067).
+pub const SIDEBAR_SLIDE: f32 = 0.25;
 
 /// The edge line's opacity just after the sidebar hid, when dimmed, and how
 /// long before and over how long it dims (FR-35).
@@ -162,11 +165,11 @@ impl Fade {
 /// A sidebar drag in progress.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drag {
-    /// The shown sidebar's edge: resizes it, and hides it once the pointer
-    /// goes left of the minimum (FR-31).
+    /// The shown sidebar's edge: resizes it; let go left of the minimum, it
+    /// closes (FR-31).
     Resize,
     /// The hidden sidebar's edge line: opens it to where it is let go, at
-    /// least at the minimum (FR-32).
+    /// least at the minimum (FR-32, FR-37).
     Open,
 }
 
@@ -206,35 +209,40 @@ impl Layout {
         self.drag_x - self.grab - origin
     }
 
-    /// Follows the pointer (the window's left edge is at `origin`). Resizing
-    /// left of the minimum hides the sidebar at once and ends the drag (D-064).
-    pub fn drag_to(&mut self, x: f32, origin: f32, now: f64) {
+    /// Follows the pointer.
+    pub fn drag_to(&mut self, x: f32) {
         self.drag_x = x;
-        if self.drag == Some(Drag::Resize) && self.wanted(origin) < SIDEBAR_MIN {
-            self.drag = None;
-            self.hide_sidebar(now);
-        }
     }
 
-    /// The sidebar width while it is dragged.
+    /// The sidebar width while it is dragged (the window's left edge is at
+    /// `origin`): it follows the pointer, also narrower than the minimum, down
+    /// to the window edge (D-067).
     pub fn sidebar_drag_width(&self, origin: f32) -> Option<f32> {
-        self.drag.map(|_| self.wanted(origin).clamp(SIDEBAR_MIN, SIDEBAR_MAX))
+        self.drag.map(|_| self.wanted(origin).clamp(0.0, SIDEBAR_MAX))
     }
 
-    /// Ends the drag: the sidebar keeps the width it was let go at.
-    pub fn end_drag(&mut self, origin: f32) {
-        if self.drag.take().is_some() {
-            self.saved.sidebar_width = clamp_width(self.wanted(origin));
+    /// Ends the drag. Resizing let go left of the minimum closes the sidebar,
+    /// keeping its width for reopening; otherwise it keeps the width it was
+    /// let go at, at least the minimum (D-067). The UI slides it there.
+    pub fn end_drag(&mut self, origin: f32, now: f64) {
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        let wanted = self.wanted(origin);
+        if drag == Drag::Resize && wanted < SIDEBAR_MIN {
+            self.hide_sidebar(now);
+        } else {
+            self.saved.sidebar_width = clamp_width(wanted);
             self.saved.sidebar_shown = true;
         }
     }
 
     /// Where the top bar's divider is, from the window's left edge at
-    /// `origin`: on the sidebar's edge, or at the default width, which the
-    /// app name needs, while the sidebar is hidden.
+    /// `origin`: on the sidebar's edge, but never left of the default width,
+    /// which the app name needs.
     pub fn top_bar_divider(&self, origin: f32) -> f32 {
         match self.sidebar_drag_width(origin) {
-            Some(width) => width,
+            Some(width) => width.max(SIDEBAR_DEFAULT),
             None if self.saved.sidebar_shown => self.saved.sidebar_width,
             None => SIDEBAR_DEFAULT,
         }
@@ -303,55 +311,65 @@ mod tests {
     }
 
     #[test]
-    fn resizing_keeps_240_to_480() {
+    fn resizing_keeps_up_to_480() {
         let mut layout = Layout::default();
         layout.start_drag(Drag::Resize, 240.0, 240.0);
-        layout.drag_to(330.0, 0.0, 1.0);
+        layout.drag_to(330.0);
         assert_eq!(layout.sidebar_drag_width(0.0), Some(330.0));
         assert_eq!(layout.top_bar_divider(0.0), 330.0, "the top bar's divider follows the edge");
-        layout.drag_to(900.0, 0.0, 1.1);
+        layout.drag_to(900.0);
         assert_eq!(layout.sidebar_drag_width(0.0), Some(480.0));
-        layout.drag_to(330.0, 0.0, 1.2);
-        layout.end_drag(0.0);
+        layout.drag_to(330.0);
+        layout.end_drag(0.0, 1.2);
         assert_eq!((layout.saved.sidebar_width, layout.saved.sidebar_shown), (330.0, true));
         assert_eq!(layout.drag(), None);
     }
 
     #[test]
-    fn resizing_left_of_240_hides_at_once() {
+    fn resizing_follows_the_pointer_and_closes_on_release_left_of_240() {
         let mut layout = Layout::default();
         layout.saved.sidebar_width = 330.0;
         layout.start_drag(Drag::Resize, 330.0, 330.0);
-        layout.drag_to(240.0, 0.0, 2.0);
-        assert!(layout.saved.sidebar_shown, "240 itself still shows");
-        layout.drag_to(239.0, 0.0, 2.1);
-        assert!(!layout.saved.sidebar_shown, "hidden while the button is still down");
-        assert_eq!(layout.drag(), None, "the drag is over");
+        layout.drag_to(100.0);
+        assert!(layout.saved.sidebar_shown, "nothing closes while the button is down");
+        assert_eq!(layout.sidebar_drag_width(0.0), Some(100.0), "it follows the pointer under 240");
+        assert_eq!(layout.top_bar_divider(0.0), 240.0, "the app name keeps its room");
+        layout.drag_to(-20.0);
+        assert_eq!(layout.sidebar_drag_width(0.0), Some(0.0), "down to the window edge");
+        layout.drag_to(239.0);
+        layout.end_drag(0.0, 2.0);
+        assert!(!layout.saved.sidebar_shown, "let go left of 240: it closes");
         assert_eq!(layout.saved.sidebar_width, 330.0, "the width is kept for reopening");
-        assert_eq!(layout.fade().alpha(2.1), LINE_FRESH);
+        assert_eq!(layout.fade().alpha(2.0), LINE_FRESH);
         assert_eq!(layout.top_bar_divider(0.0), 240.0);
-        // Letting go afterwards changes nothing.
-        layout.end_drag(0.0);
-        assert!(!layout.saved.sidebar_shown);
-        // The window's left edge is not always at 0.
+
+        // Let go at exactly 240: it stays, 240 wide.
         layout.saved.sidebar_shown = true;
-        layout.start_drag(Drag::Resize, 400.0, 400.0);
-        layout.drag_to(339.0, 100.0, 3.0);
+        layout.start_drag(Drag::Resize, 330.0, 330.0);
+        layout.drag_to(240.0);
+        layout.end_drag(0.0, 3.0);
+        assert_eq!((layout.saved.sidebar_width, layout.saved.sidebar_shown), (240.0, true));
+
+        // The window's left edge is not always at 0.
+        layout.start_drag(Drag::Resize, 340.0, 340.0);
+        layout.drag_to(339.0);
+        layout.end_drag(100.0, 4.0);
         assert!(!layout.saved.sidebar_shown);
     }
 
     #[test]
-    fn a_drag_picked_up_inside_the_edge_does_not_hide_it() {
+    fn a_drag_picked_up_inside_the_edge_keeps_its_width() {
         // The handle reaches 3 points into the sidebar: picked up at 237 on a
-        // 240-wide sidebar, the edge stays at 240 and the sidebar stays.
+        // 240-wide sidebar and let go there, the sidebar stays 240 wide.
         let mut layout = Layout::default();
         layout.start_drag(Drag::Resize, 237.0, 240.0);
-        layout.drag_to(237.0, 0.0, 1.0);
-        assert!(layout.saved.sidebar_shown);
-        layout.drag_to(297.0, 0.0, 1.1);
+        layout.drag_to(237.0);
+        assert_eq!(layout.sidebar_drag_width(0.0), Some(240.0));
+        layout.drag_to(297.0);
         assert_eq!(layout.sidebar_drag_width(0.0), Some(300.0));
-        layout.drag_to(236.0, 0.0, 1.2);
-        assert!(!layout.saved.sidebar_shown, "4 points left of the edge's start hides it");
+        layout.drag_to(237.0);
+        layout.end_drag(0.0, 1.0);
+        assert_eq!((layout.saved.sidebar_width, layout.saved.sidebar_shown), (240.0, true));
     }
 
     #[test]
@@ -359,22 +377,19 @@ mod tests {
         let mut layout = Layout::default();
         layout.saved.sidebar_shown = false;
         layout.saved.sidebar_width = 300.0;
-        // Pressed at the window edge: it opens at the minimum straight away.
+        // It follows the pointer from the window edge.
         layout.start_drag(Drag::Open, 1.0, 0.0);
-        layout.drag_to(1.0, 0.0, 1.0);
-        assert_eq!(layout.sidebar_drag_width(0.0), Some(240.0));
-        // Left of 240 does not hide an opening drag.
-        layout.drag_to(100.0, 0.0, 1.1);
-        assert_eq!(layout.drag(), Some(Drag::Open));
-        layout.drag_to(361.0, 0.0, 1.2);
-        layout.end_drag(0.0);
+        layout.drag_to(101.0);
+        assert_eq!(layout.sidebar_drag_width(0.0), Some(100.0));
+        layout.drag_to(361.0);
+        layout.end_drag(0.0, 1.2);
         assert_eq!((layout.saved.sidebar_width, layout.saved.sidebar_shown), (360.0, true));
 
-        // Let go left of 240: it opens at 240.
+        // Let go left of 240: it opens at 240 (and the UI slides it out there).
         layout.saved.sidebar_shown = false;
         layout.start_drag(Drag::Open, 1.0, 0.0);
-        layout.drag_to(50.0, 0.0, 2.0);
-        layout.end_drag(0.0);
+        layout.drag_to(50.0);
+        layout.end_drag(0.0, 2.0);
         assert_eq!((layout.saved.sidebar_width, layout.saved.sidebar_shown), (240.0, true));
     }
 

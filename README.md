@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="design/icon/readme-md-editor-icon.png" height="128" alt="md-editor icon">
+  <img src="design/icon/readme-icon.png" height="128" alt="md-editor icon">
   <img src="design/icon/divider.svg" height="128" alt="">
   <a href="https://navama.xyz"><img src="design/icon/readme-navama-logo.png" height="128" alt="NAVAMA.xyz"></a>
 </p>

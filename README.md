@@ -15,7 +15,7 @@
 On RHEL 9+, AlmaLinux, Rocky Linux, CentOS Stream 9+ or Fedora:
 
 ```sh
-sudo dnf install ./md-editor-0.1.0-linux-x86_64.rpm
+sudo dnf install ./md-editor-0.1.1-linux-x86_64.rpm
 ```
 
 <details>

@@ -1,0 +1,116 @@
+#!/bin/sh
+# Prepares an isolated environment for md-editor's AI test cases
+# (tests/ai/RUNNER.md, RD v0.12 phase 21): a fresh copy of the sample notes,
+# empty settings / session / plugin folders with the MCP plugin installed,
+# and a hidden virtual display, so tests never touch your own files, settings
+# or screen, and run while the screen is locked (RD D-084).
+#
+# Usage:
+#   scripts/ai-test-env.sh up       # prepare (again, from scratch) and print the MCP config
+#   scripts/ai-test-env.sh config   # print the MCP config again
+#   scripts/ai-test-env.sh down     # stop the virtual display, remove the environment
+#
+# Settings (environment variables):
+#   MD_EDITOR             md-editor to test (default: this repo's target/release/md-editor,
+#                         else md-editor on PATH). It must support --mcp (0.1.2 or later).
+#   MCP_PLUGIN_VERSION    the published plugin to install (default 0.1.0)
+#   MCP_PLUGIN            a local plugin .so to install instead of downloading one
+#   AI_TEST_DIR           where the environment goes (default $XDG_RUNTIME_DIR/md-editor-ai-test)
+#   AI_TEST_DISPLAY       "virtual" (default: kwin_wayland --virtual) or "desktop" (your screen)
+set -eu
+cd "$(dirname "$0")/.."
+repo=$(pwd)
+
+plugin_version=${MCP_PLUGIN_VERSION:-0.1.0}
+dir=${AI_TEST_DIR:-${XDG_RUNTIME_DIR:-/tmp}/md-editor-ai-test}
+socket=md-editor-ai-test
+display=${AI_TEST_DISPLAY:-virtual}
+
+if [ -n "${MD_EDITOR:-}" ]; then
+    editor=$MD_EDITOR
+elif [ -x "$repo/target/release/md-editor" ]; then
+    editor="$repo/target/release/md-editor"
+else
+    editor=$(command -v md-editor || echo md-editor)
+fi
+
+config() {
+    if [ "$display" = virtual ]; then
+        wayland="\"WAYLAND_DISPLAY\": \"$socket\", \"WGPU_BACKEND\": \"vulkan\", "
+    else
+        wayland=""
+    fi
+    cat <<EOF
+{ "mcpServers": { "md-editor-test": {
+    "command": "$editor",
+    "args": ["--mcp"],
+    "env": { $wayland"XDG_CONFIG_HOME": "$dir/config", "XDG_STATE_HOME": "$dir/state",
+             "XDG_DATA_HOME": "$dir/data", "XDG_CACHE_HOME": "$dir/cache" } } } }
+EOF
+    echo
+    echo "Sample notes:  $dir/notes"
+    echo "Not a plugin:  $dir/not-a-plugin.so"
+    echo "Reports go to: $repo/tests/ai/reports/"
+}
+
+down() {
+    if [ -f "$dir/kwin.pid" ]; then
+        kill "$(cat "$dir/kwin.pid")" 2>/dev/null || true
+    fi
+    rm -rf "$dir"
+}
+
+up() {
+    down
+    mkdir -p "$dir/config" "$dir/state/md-editor" "$dir/cache" "$dir/data/md-editor/plugins" "$dir/out"
+    cp -r tests/ai/fixtures/notes "$dir/notes"
+    cp tests/ai/fixtures/not-a-plugin.so "$dir/not-a-plugin.so"
+    # md-editor opens the sample notes, README.md, in Split view with the sidebar shown.
+    cat > "$dir/state/md-editor/session" <<EOF
+folder = $dir/notes
+file = $dir/notes/README.md
+cursor = 0
+scroll = 0
+window = 1280 800
+maximized = false
+sidebar = files
+sidebar_width = 240
+sidebar_shown = true
+view = split
+EOF
+
+    # The MCP plugin: the published release (checked against its SHA256SUMS), or a local file.
+    if [ -n "${MCP_PLUGIN:-}" ]; then
+        cp "$MCP_PLUGIN" "$dir/data/md-editor/plugins/mcp.so"
+        echo "==> Plugin: $MCP_PLUGIN"
+    else
+        name="md-editor-mcp-plugin-$plugin_version-linux-x86_64.so"
+        base="https://github.com/navama-xyz/md-editor-mcp-plugin/releases/download/v$plugin_version"
+        echo "==> Downloading the MCP plugin $plugin_version"
+        (cd "$dir" && curl -fsSLO "$base/$name" && curl -fsSLO "$base/SHA256SUMS" && sha256sum -c SHA256SUMS)
+        mv "$dir/$name" "$dir/data/md-editor/plugins/mcp.so"
+        rm "$dir/SHA256SUMS"
+    fi
+
+    if [ "$display" = virtual ]; then
+        if ! command -v kwin_wayland >/dev/null 2>&1; then
+            echo "kwin_wayland is needed for the virtual display (or set AI_TEST_DISPLAY=desktop)." >&2
+            exit 1
+        fi
+        echo "==> Starting a virtual display ($socket)"
+        nohup kwin_wayland --virtual --no-lockscreen --socket "$socket" --width 1400 --height 900 \
+            > "$dir/kwin.log" 2>&1 &
+        echo $! > "$dir/kwin.pid"
+        sleep 2
+    fi
+    echo "==> Ready. Give the agent this MCP server:"
+    echo
+    config
+}
+
+case "${1:-}" in
+    up) up ;;
+    down) down; echo "Removed $dir" ;;
+    config) config ;;
+    *) echo "Usage: scripts/ai-test-env.sh up | config | down" >&2; exit 1 ;;
+esac

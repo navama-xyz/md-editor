@@ -4,6 +4,27 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Phase 19, from the requirements document `docs/RD_v0.5_2026-12-24.docx`.
+
+### Changed
+
+- The divider between the editor and the preview no longer drags: it is a
+  fixed separator and Split is always 50 / 50. The editor and the preview are
+  closed and reopened only with the Split | Editor | Preview switch or
+  Ctrl+Alt+1 / 2 / 3, and a closed pane leaves no grip behind.
+- The sidebar is 240–480 px wide, so its edge always lines up with the divider
+  in the top bar. Dragging its edge left of 240 px hides it at once, while
+  still dragging.
+- While the sidebar is hidden, the whole left window edge opens it: a thin
+  line from top to bottom instead of a grip. Hovering anywhere on it lights up
+  the whole line; click it to open the sidebar at its last width, or drag it
+  to open it to where you let go. Like the grip, the line dims to 5 % after
+  3 seconds.
+- The split ratio is no longer saved with the session, and a saved sidebar
+  width under 240 px opens as 240 px.
+
 ## [0.1.1] - 2026-12-24
 
 Phase 18, from the requirements document `docs/RD_v0.4_2026-12-24.docx`.

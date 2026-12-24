@@ -57,9 +57,8 @@ The app also keeps your own files, which `sudo dnf remove md-editor` leaves:
 ![Settings](docs/images/settings.png)
 
 Also: outline, spell check, autosave, images in the preview, GitHub Flavored
-Markdown, and a layout you can change: drag the sidebar's edge or the divider
-between the editor and the preview to resize them or to close one, or pick
-Split, Editor or Preview at the right of the path bar.
+Markdown, and a layout you can change: drag the sidebar's edge to resize or
+hide it, and pick Split, Editor or Preview at the right of the path bar.
 
 ## Build
 

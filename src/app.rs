@@ -828,8 +828,8 @@ impl MdEditorApp {
     }
 
     /// Switches the view (FR-29): the path bar's switch and Ctrl+Alt+1/2/3.
-    pub fn set_view(&mut self, view: View, ctx: &egui::Context) {
-        self.layout.set_view(view, ctx.input(|i| i.time));
+    pub fn set_view(&mut self, view: View) {
+        self.layout.set_view(view);
     }
 
     /// Find works in the editor: with the editor closed, back to Split.
@@ -1110,13 +1110,13 @@ impl MdEditorApp {
                 self.find_step(true);
             }
         }
-        // Layout (RD v0.4 FR-29, FR-32); by physical key, so they work on any layout.
+        // Layout (RD v0.5 FR-29, FR-32); by physical key, so they work on any layout.
         if take_key(ctx, Modifiers::COMMAND, Key::Backslash) {
             self.layout.toggle_sidebar(ctx.input(|i| i.time));
         }
         for (key, view) in VIEW_KEYS {
             if take_key(ctx, Modifiers::COMMAND.plus(Modifiers::ALT), key) {
-                self.set_view(view, ctx);
+                self.set_view(view);
             }
         }
         self.handle_editor_keys(ctx);

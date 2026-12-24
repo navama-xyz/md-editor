@@ -8,7 +8,6 @@ use eframe::egui::{
 };
 
 use crate::app::{MdEditorApp, SidebarTab};
-use crate::layout::{self, Drag, Grip};
 use crate::outline;
 use crate::theme::*;
 use crate::ui::panes;
@@ -32,7 +31,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
         hidden(ui, app);
         return;
     }
-    let width = drag_width.unwrap_or(app.layout.saved.sidebar_width).max(panes::EDGE);
+    let width = drag_width.unwrap_or(app.layout.saved.sidebar_width);
     let response = egui::Panel::left("sidebar")
         .exact_size(width)
         .resizable(false)
@@ -53,32 +52,21 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             rect
         });
     let rect = response.inner;
-    // Released now, it would hide (FR-31, design 18h).
-    if drag_width.is_some_and(|w| w < layout::SIDEBAR_HIDE_BELOW) {
-        panes::veil(&ctx, rect);
-        let y = ctx.input(|i| i.pointer.latest_pos()).map_or(rect.center().y, |p| p.y);
-        panes::hint(&ctx, pos2(rect.right(), y), true, "Release to hide the sidebar");
-    }
     panes::sidebar_edge(&ctx, &mut app.layout, rect.right(), rect.y_range());
 }
 
-/// The hidden sidebar (FR-32, design 18b): a line at the window edge with a
-/// grip that opens it.
+/// The hidden sidebar (FR-32, design 19b): a full-height line at the window
+/// edge, the handle that opens it.
 fn hidden(ui: &mut Ui, app: &mut MdEditorApp) {
     let line = egui::Panel::left("sidebar_hidden")
         .exact_size(panes::EDGE)
         .resizable(false)
         .show_separator_line(false)
-        .frame(Frame::new().fill(BORDER))
+        .frame(Frame::new().fill(BG))
         .show(ui, |ui| ui.max_rect())
         .inner;
     let ctx = ui.ctx().clone();
-    let place = panes::GripPlace { line, inward: true };
-    match panes::grip(&ctx, &mut app.layout, Grip::Sidebar, place, "Drag to open the sidebar   Ctrl+\\") {
-        panes::GripAction::Click => app.layout.show_sidebar(),
-        panes::GripAction::Drag(x) => app.layout.start_drag(Drag::Sidebar, x),
-        panes::GripAction::None => {}
-    }
+    panes::edge_line(&ctx, &mut app.layout, line.left(), line.y_range());
 }
 
 fn tabs(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {

@@ -132,7 +132,7 @@ fn view_switch(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) -> f32 {
         x += width + 2.0;
     }
     if let Some(view) = chosen {
-        app.set_view(view, ui.ctx());
+        app.set_view(view);
     }
     outer.left()
 }

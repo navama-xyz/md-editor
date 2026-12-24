@@ -495,6 +495,18 @@ impl MdEditorApp {
             "about.close" => self.about_open = false,
             "plugins.open" => self.open_plugins(),
             "plugins.close" => self.plugins = None,
+            "plugins.install_from" => {
+                // What picking this file in Install from file… does (the
+                // system's file dialog is out of an agent's reach).
+                let file = std::path::PathBuf::from(text("path")?);
+                if self.plugins.is_none() {
+                    self.open_plugins();
+                }
+                let window = self.plugins.as_mut().expect("just opened");
+                window.picked(file);
+                ctx.request_repaint();
+                return Ok(json!({ "asking": window.confirm.is_some(), "refused": window.error }));
+            }
             other => return Err(format!("unknown command {other}")),
         }
         ctx.request_repaint();
@@ -535,7 +547,8 @@ fn commands_json() -> Value {
         c("about.open", "Open About md-editor", none.clone()),
         c("about.close", "Close About md-editor", none.clone()),
         c("plugins.open", "Open the Plugins window", none.clone()),
-        c("plugins.close", "Close the Plugins window", none),
+        c("plugins.close", "Close the Plugins window", none.clone()),
+        c("plugins.install_from", "Install from file… with this file, as if picked in the file dialog: shows the confirmation, or why the file is refused", json!({ "path": "absolute path of a .so" })),
     ])
 }
 

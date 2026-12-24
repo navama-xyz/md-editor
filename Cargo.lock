@@ -538,7 +538,7 @@ dependencies = [
 [[package]]
 name = "egui-plugin"
 version = "0.1.0"
-source = "git+https://github.com/navama-xyz/shared-libs-rust.git?rev=6b14aea#6b14aea09ab9a420801831d168c4c6b1e9e45fe5"
+source = "git+https://github.com/navama-xyz/shared-libs-rust.git?tag=egui-plugin-v0.1.0#6b14aea09ab9a420801831d168c4c6b1e9e45fe5"
 dependencies = [
  "libloading",
  "serde_json",
@@ -1381,7 +1381,7 @@ dependencies = [
 [[package]]
 name = "md2docx"
 version = "0.1.0"
-source = "git+https://github.com/navama-xyz/shared-libs-rust.git?rev=535d951#535d951ffa55ab208168923e867207e5f74e010d"
+source = "git+https://github.com/navama-xyz/shared-libs-rust.git?tag=md2docx-v0.1.0#4a723bd18a9eda9200d382903efe8bada23a8a16"
 dependencies = [
  "flate2",
  "pulldown-cmark",

@@ -7,10 +7,11 @@ rust-version = "1.95"
 
 [dependencies]
 # From github.com/navama-xyz/shared-libs-rust (a workspace of shared libraries),
-# each at an exact version, changed only on purpose (RD v0.9 NFR-13, D-078).
-md2docx = { git = "https://github.com/navama-xyz/shared-libs-rust.git", rev = "535d951", version = "=0.1.0" }
+# each by its own version tag and at that exact version, changed only on
+# purpose (RD v0.10 NFR-13, D-080).
+md2docx = { git = "https://github.com/navama-xyz/shared-libs-rust.git", tag = "md2docx-v0.1.0", version = "=0.1.0" }
 # The plugin interface (RD v0.7 FR-40).
-egui-plugin = { git = "https://github.com/navama-xyz/shared-libs-rust.git", rev = "6b14aea", version = "=0.1.0" }
+egui-plugin = { git = "https://github.com/navama-xyz/shared-libs-rust.git", tag = "egui-plugin-v0.1.0", version = "=0.1.0" }
 serde_json = "1"
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "wayland", "x11", "clipboard"] }
 egui_extras = { version = "0.38.1", default-features = false, features = ["file", "image"] }

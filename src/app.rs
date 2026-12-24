@@ -1230,6 +1230,9 @@ impl eframe::App for MdEditorApp {
         ui::plugins_window::show(&ctx, self);
         let screen = ctx.content_rect();
         self.mark("window", screen);
+        if let Some(automation) = self.automation.as_mut() {
+            automation.after_frame(&ctx);
+        }
 
         self.autosave(&ctx);
         self.track_session(&ctx);
@@ -1237,15 +1240,16 @@ impl eframe::App for MdEditorApp {
 
     /// Simulated input from a plugin (FR-43), one batch a frame.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        if let Some(batch) = self.automation.as_mut().and_then(Automation::next_input) {
+        let now = ctx.input(|i| i.time);
+        if let Some(batch) = self.automation.as_mut().and_then(|a| a.next_input(now)) {
             raw_input.events.extend(batch);
-            ctx.request_repaint();
+            ctx.request_repaint_after(automation::FRAME);
         }
     }
 
     fn on_exit(&mut self) {
         if let Some(automation) = self.automation.as_mut() {
-            automation.stop();
+            automation.leave();
         }
         self.flush_saves();
         self.set_selection = None;

@@ -13,13 +13,21 @@
 //! | `screenshot` | – | `{png (base64), width, height}` of the window |
 //! | `layout.get` | – | `{part: {x, y, width, height}}` of the main parts, as of the last frame |
 //! | `status.set` | `{connected?, recording?}` | the MCP badge (FR-44): shown while connected, hidden while recording |
+//! | `app.quit` | – | saves every file, then closes md-editor (the agent went away: `--mcp` ends with it) |
+//! | `recording.prepare` | – | `{width, height}`: the frame size in pixels (even) |
+//! | `recording.start` | `{fd, fps}` | writes the window as raw RGBA frames to `fd` (ffmpeg's input, in this process) at `fps`, with the agent's pointer drawn (FR-45) |
+//! | `recording.stop` | – | writes the last frames, closes `fd`, then answers |
 //!
 //! It is a child module of `app`, so it can reach the app's own fields.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::io::Write;
+use std::os::fd::FromRawFd;
+use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use eframe::egui::{self, Color32, ColorImage, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use egui_plugin::host::{Bridge, Plugin, Request};
 use serde_json::{Value, json};
 
@@ -27,6 +35,14 @@ use super::MdEditorApp;
 use crate::editing::{Edit, Format, ListKind};
 use crate::layout::View;
 use crate::ui::editor::Selection;
+
+/// Simulated input, the pointer's glide and recorded frames advance once
+/// per frame, paced at about 60 frames a second whatever the display's rate.
+///
+/// md-editor answers a plugin only while it draws frames: while the screen is
+/// locked the compositor stops them, and an agent's calls wait. Agents that
+/// run unattended run md-editor on a virtual display (README).
+pub const FRAME: Duration = Duration::from_millis(16);
 
 /// A running plugin and what it asked for.
 pub struct Automation {
@@ -44,6 +60,78 @@ pub struct Automation {
     /// How many input batches have been delivered so far.
     delivered: usize,
     queued: usize,
+    /// Where the simulated pointer is, and where and when it last pressed
+    /// (drawn while recording, FR-45).
+    pointer: Option<Pos2>,
+    pressed: Option<(Pos2, f64)>,
+    /// The frame size `recording.prepare` gave, and the frame writer.
+    frame_size: [usize; 2],
+    recorder: Option<Recorder>,
+}
+
+/// Sends the window's frames to ffmpeg at a steady rate (FR-45).
+struct Recorder {
+    frames: mpsc::Sender<Frame>,
+    writer: JoinHandle<()>,
+}
+
+enum Frame {
+    Image(Arc<ColorImage>),
+    Stop,
+}
+
+impl Recorder {
+    /// Writes raw RGBA frames of `size` to `fd` at `fps`: the newest window
+    /// image each tick (the last one again when the window didn't change).
+    fn start(fd: i32, fps: u32, size: [usize; 2]) -> Self {
+        let (frames, rx) = mpsc::channel();
+        let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let writer = std::thread::spawn(move || {
+            let tick = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
+            let mut buffer = vec![0u8; size[0] * size[1] * 4];
+            let mut latest: Option<Arc<ColorImage>> = None;
+            let mut next = Instant::now();
+            loop {
+                let now = Instant::now();
+                if now >= next {
+                    if let Some(image) = &latest {
+                        fill(&mut buffer, image, size);
+                        if file.write_all(&buffer).is_err() {
+                            return; // ffmpeg went away
+                        }
+                    }
+                    next += tick;
+                    continue;
+                }
+                match rx.recv_timeout(next - now) {
+                    Ok(Frame::Image(image)) => latest = Some(image),
+                    Ok(Frame::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+            if let Some(image) = &latest {
+                fill(&mut buffer, image, size);
+                let _ = file.write_all(&buffer);
+            }
+            let _ = file.flush();
+            // Dropping the file closes ffmpeg's input: it finishes the video.
+        });
+        Self { frames, writer }
+    }
+}
+
+/// Copies `image` into an RGBA buffer of `size`, cropped or padded with black.
+fn fill(buffer: &mut [u8], image: &ColorImage, size: [usize; 2]) {
+    let [w, h] = size;
+    let [iw, ih] = image.resolution();
+    buffer.fill(0);
+    for y in 0..h.min(ih) {
+        for x in 0..w.min(iw) {
+            let [r, g, b, _] = image.pixels()[y * iw + x].to_srgba_unmultiplied();
+            let at = (y * w + x) * 4;
+            buffer[at..at + 4].copy_from_slice(&[r, g, b, 255]);
+        }
+    }
 }
 
 impl Automation {
@@ -62,6 +150,10 @@ impl Automation {
             input_replies: Vec::new(),
             delivered: 0,
             queued: 0,
+            pointer: None,
+            pressed: None,
+            frame_size: [0, 0],
+            recorder: None,
         })
     }
 
@@ -71,15 +163,65 @@ impl Automation {
     }
 
     /// The next batch of simulated input, for `raw_input_hook`.
-    pub fn next_input(&mut self) -> Option<Vec<Event>> {
+    pub fn next_input(&mut self, now: f64) -> Option<Vec<Event>> {
         let batch = self.input.pop_front()?;
         self.delivered += 1;
+        for event in &batch {
+            match event {
+                Event::PointerMoved(pos) => self.pointer = Some(*pos),
+                Event::PointerButton { pos, pressed: true, .. } => {
+                    self.pointer = Some(*pos);
+                    self.pressed = Some((*pos, now));
+                }
+                _ => {}
+            }
+        }
         Some(batch)
     }
 
-    /// Stops the plugin (on exit).
+    /// Stops the plugin and unloads it (tests).
+    #[cfg(test)]
     pub fn stop(&mut self) {
         self.plugin = None;
+    }
+
+    /// On exit: the process is ending, so the plugin is left loaded instead
+    /// of stopped. Its threads may still be waiting on standard input or on
+    /// the app, and unloading code that is still running would crash.
+    pub fn leave(&mut self) {
+        if let Some(recorder) = self.recorder.take() {
+            let _ = recorder.frames.send(Frame::Stop);
+            let _ = recorder.writer.join();
+        }
+        if let Some(plugin) = self.plugin.take() {
+            std::mem::forget(plugin);
+        }
+    }
+
+    /// While recording, after the frame is drawn: draws the agent's pointer
+    /// and its click ring on top (design 20f) and captures the window.
+    pub fn after_frame(&mut self, ctx: &egui::Context) {
+        let Some(recorder) = &self.recorder else {
+            return;
+        };
+        let now = ctx.input(|i| i.time);
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::unique("agent_pointer")));
+        if let Some((at, when)) = self.pressed {
+            let t = ((now - when) / 0.45) as f32;
+            if t < 1.0 {
+                let ring = crate::theme::ACCENT.gamma_multiply(0.8 * (1.0 - t));
+                painter.circle_stroke(at, 7.0 + 12.0 * t, Stroke::new(2.0, ring));
+                ctx.request_repaint_after(FRAME);
+            }
+        }
+        if let Some(at) = self.pointer {
+            draw_pointer(&painter, at);
+        }
+        let frames = recorder.frames.clone();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |image| {
+            let _ = frames.send(Frame::Image(image));
+        })));
+        ctx.request_repaint_after(FRAME);
     }
 }
 
@@ -98,7 +240,7 @@ impl MdEditorApp {
             request.respond(Ok(json!({ "delivered": true })));
         }
         if !automation.input.is_empty() {
-            ctx.request_repaint();
+            ctx.request_repaint_after(FRAME);
         }
         for request in automation.bridge.take() {
             self.answer(request, ctx);
@@ -139,6 +281,54 @@ impl MdEditorApp {
                 }
                 Err(e) => Err(e),
             },
+            "app.quit" => {
+                // The agent disconnected: md-editor --mcp ends with it, as an
+                // MCP stdio server does. Unsaved edits are saved first.
+                let saved = self.save_all();
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                Ok(json!({ "closing": true, "saved": saved }))
+            }
+            "recording.prepare" => {
+                let size = ctx.content_rect().size() * ctx.pixels_per_point();
+                let even = |v: f32| (v.floor() as usize) & !1;
+                let automation = self.automation.as_mut().expect("serving a plugin");
+                automation.frame_size = [even(size.x), even(size.y)];
+                Ok(json!({ "width": automation.frame_size[0], "height": automation.frame_size[1] }))
+            }
+            "recording.start" => {
+                let automation = self.automation.as_mut().expect("serving a plugin");
+                let fd = params.get("fd").and_then(Value::as_i64).filter(|fd| *fd > 2);
+                let fps = params.get("fps").and_then(Value::as_u64).unwrap_or(30).clamp(1, 60) as u32;
+                match fd {
+                    _ if automation.recorder.is_some() => Err("already recording".into()),
+                    _ if automation.frame_size[0] == 0 => Err("call recording.prepare first".into()),
+                    None => Err("recording.start needs fd".into()),
+                    Some(fd) => {
+                        automation.recorder = Some(Recorder::start(fd as i32, fps, automation.frame_size));
+                        automation.recording = true;
+                        ctx.request_repaint();
+                        Ok(json!({ "recording": true }))
+                    }
+                }
+            }
+            "recording.stop" => {
+                let automation = self.automation.as_mut().expect("serving a plugin");
+                automation.recording = false;
+                match automation.recorder.take() {
+                    Some(recorder) => {
+                        let _ = recorder.frames.send(Frame::Stop);
+                        // Answer once the last frames are written and ffmpeg's
+                        // input is closed.
+                        std::thread::spawn(move || {
+                            let _ = recorder.writer.join();
+                            request.respond(Ok(json!({ "recording": false })));
+                        });
+                        return;
+                    }
+                    None => Err("not recording".into()),
+                }
+            }
             "screenshot" => {
                 let waker = ctx.clone();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(
@@ -481,9 +671,33 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
+/// The agent's pointer (design 20f): a white arrow with a dark outline, its
+/// tip at `at`.
+fn draw_pointer(painter: &egui::Painter, at: Pos2) {
+    const SCALE: f32 = 1.4;
+    let p = |x: f32, y: f32| at + vec2(x, y) * SCALE;
+    // The arrow is concave: filled as two convex parts, outlined as one.
+    let head = vec![p(0.0, 0.0), p(0.0, 17.0), p(4.5, 13.0), p(7.6, 12.0), p(13.0, 12.0)];
+    let tail = vec![p(4.5, 13.0), p(7.5, 20.0), p(10.5, 18.8), p(7.6, 12.0)];
+    let outline = vec![p(0.0, 0.0), p(0.0, 17.0), p(4.5, 13.0), p(7.5, 20.0), p(10.5, 18.8), p(7.6, 12.0), p(13.0, 12.0)];
+    painter.add(Shape::convex_polygon(head, Color32::WHITE, Stroke::NONE));
+    painter.add(Shape::convex_polygon(tail, Color32::WHITE, Stroke::NONE));
+    painter.add(Shape::closed_line(outline, Stroke::new(1.2, crate::theme::BG)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_are_cropped_or_padded_to_the_video_size() {
+        let image = ColorImage::new([3, 1], vec![Color32::RED, Color32::GREEN, Color32::BLUE]);
+        let mut buffer = vec![9u8; 2 * 2 * 4];
+        fill(&mut buffer, &image, [2, 2]);
+        // Row 0: red, green (blue cropped); row 1: padded black.
+        assert_eq!(&buffer[..8], &[255, 0, 0, 255, 0, 255, 0, 255]);
+        assert_eq!(&buffer[8..], &[0; 8]);
+    }
 
     #[test]
     fn base64_matches_the_standard() {
@@ -563,3 +777,4 @@ mod tests {
         }
     }
 }
+

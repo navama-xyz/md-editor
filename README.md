@@ -60,6 +60,43 @@ Also: outline, spell check, autosave, images in the preview, GitHub Flavored
 Markdown, and a layout you can change: drag the sidebar's edge to resize or
 hide it, and pick Split, Editor or Preview at the right of the path bar.
 
+## Plugins and AI agents
+
+☰ menu → **Plugins…** installs plugins: a plugin is a single `.so` file, and
+md-editor shows what it is before installing it.
+
+The **MCP server plugin** lets AI agents drive md-editor through the
+[Model Context Protocol](https://modelcontextprotocol.io): read what's open,
+run commands, click, drag and type, take screenshots and record short MP4
+videos (with `ffmpeg` installed). Download
+`md-editor-mcp-plugin-<version>-linux-x86_64.so` from
+[md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases),
+install it from the Plugins window, then add md-editor to your agent's MCP
+servers:
+
+```json
+{ "mcpServers": { "md-editor": { "command": "md-editor", "args": ["--mcp"] } } }
+```
+
+The agent starts md-editor itself; it closes when the agent is done. While an
+agent is connected, the status bar shows an **MCP** badge.
+
+md-editor answers the agent only while its window can draw, so a locked
+screen pauses it. To let an agent work unattended, give md-editor a virtual
+display of its own, for example with KDE's compositor:
+
+```sh
+kwin_wayland --virtual --no-lockscreen --socket md-editor-agent &
+```
+
+and point the agent's md-editor at it:
+
+```json
+{ "mcpServers": { "md-editor": {
+    "command": "md-editor", "args": ["--mcp"],
+    "env": { "WAYLAND_DISPLAY": "md-editor-agent", "WGPU_BACKEND": "vulkan" } } } }
+```
+
 ## Build
 
 The `.rpm`, with Podman or Docker only (it uses ready-made build containers):

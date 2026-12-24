@@ -6,8 +6,8 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
-Phases 19 and 20a, from the requirements document
-`docs/RD_v0.9_2026-12-24.docx`.
+Phases 19 and 20, from the requirements document
+`docs/RD_v0.10_2026-12-24.docx`.
 
 ### Added
 
@@ -24,6 +24,11 @@ Phases 19 and 20a, from the requirements document
 - Automation hooks for plugins: read the app's state, run its commands,
   simulate mouse and keyboard input, take screenshots and read where the main
   parts of the window are.
+- Recording for the MCP plugin (phase 20b): md-editor writes its window's
+  frames into the plugin's ffmpeg at a steady 30 frames a second, with the
+  agent's pointer drawn as a white arrow and a yellow ring where it clicks;
+  the MCP badge is hidden in the video.
+- With `--mcp`, md-editor saves and closes when the agent disconnects.
 
 ### Changed
 

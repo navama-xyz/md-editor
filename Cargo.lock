@@ -538,6 +538,7 @@ dependencies = [
 [[package]]
 name = "egui-plugin"
 version = "0.1.0"
+source = "git+https://github.com/navama-xyz/shared-libs-rust.git?rev=6b14aea#6b14aea09ab9a420801831d168c4c6b1e9e45fe5"
 dependencies = [
  "libloading",
  "serde_json",

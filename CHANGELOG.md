@@ -17,8 +17,11 @@ Phase 18, from the requirements document `docs/RD_v0.4_2026-12-24.docx`.
   leaves at the window edge opens it again (click: as before; drag: to where
   you let go). Double-click the divider for 50 / 50.
 - The sidebar can be resized by dragging its edge (180–480 px). Dragging it
-  below 120 px hides it; a grip at the left edge, or Ctrl+\\, brings it back.
+  below 120 px hides it; a grip at the left edge brings it back, and Ctrl+\\
+  hides or shows it.
 - The grips of closed panes dim to 5 % after 3 seconds and light up on hover.
+- In Preview-only view, clicking a heading in the Outline scrolls the preview
+  to it.
 - The sidebar width, whether it is shown, the split ratio and the view are
   restored with the session.
 

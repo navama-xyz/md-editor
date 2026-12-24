@@ -28,7 +28,7 @@ pub struct Session {
     pub maximized: bool,
     /// The sidebar shows the Outline tab instead of Files.
     pub outline: bool,
-    /// Sidebar width and visibility, split ratio and view (FR-33).
+    /// Sidebar width and visibility, and the view (FR-33).
     pub layout: layout::Saved,
 }
 
@@ -91,11 +91,6 @@ impl Session {
                     }
                 }
                 "sidebar_shown" => session.layout.sidebar_shown = value != "false",
-                "split" => {
-                    if let Ok(r) = value.parse() {
-                        session.layout.ratio = r;
-                    }
-                }
                 "view" => session.layout.view = View::from_key(&value).unwrap_or_default(),
                 _ => {}
             }
@@ -126,7 +121,6 @@ impl Session {
         let l = &self.layout;
         out.push_str(&format!("sidebar_width = {}\n", l.sidebar_width.round()));
         out.push_str(&format!("sidebar_shown = {}\n", l.sidebar_shown));
-        out.push_str(&format!("split = {:.4}\n", l.ratio));
         out.push_str(&format!("view = {}\n", l.view.key()));
         write_atomic(&dir.join("session"), &out)
     }
@@ -225,7 +219,7 @@ mod tests {
             window: Some([1280.0, 800.0]),
             maximized: true,
             outline: true,
-            layout: layout::Saved { sidebar_width: 320.0, sidebar_shown: false, ratio: 0.625, view: View::Preview },
+            layout: layout::Saved { sidebar_width: 320.0, sidebar_shown: false, view: View::Preview },
         };
         session.save(&dir).unwrap();
         assert_eq!(Session::load(&dir), session);
@@ -237,6 +231,16 @@ mod tests {
         assert_eq!(Session::load(&dir), Session::default());
         fs::write(dir.join("session"), "cursor = x\nwindow = 5 5\nsplit = x\nview = both\nnonsense\n").unwrap();
         assert_eq!(Session::load(&dir), Session::default());
+    }
+
+    #[test]
+    fn a_0_1_1_session_loads_without_its_split_and_narrow_width() {
+        let dir = temp_dir();
+        fs::write(dir.join("session"), "sidebar_width = 200\nsidebar_shown = true\nsplit = 0.6250\nview = editor\n").unwrap();
+        let layout = Session::load(&dir).layout;
+        assert_eq!(layout, layout::Saved { sidebar_width: 240.0, sidebar_shown: true, view: View::Editor });
+        Session { layout, ..Session::default() }.save(&dir).unwrap();
+        assert!(!fs::read_to_string(dir.join("session")).unwrap().contains("split"));
     }
 
     #[test]

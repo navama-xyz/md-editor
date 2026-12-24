@@ -6,8 +6,13 @@ edition = "2024"
 rust-version = "1.95"
 
 [dependencies]
-# From github.com/navama-xyz/shared-libs-rust (a workspace of shared libraries).
-md2docx = { git = "https://github.com/navama-xyz/shared-libs-rust.git", rev = "535d951" }
+# From github.com/navama-xyz/shared-libs-rust (a workspace of shared libraries),
+# each by its own version tag and at that exact version, changed only on
+# purpose (RD v0.10 NFR-13, D-080).
+md2docx = { git = "https://github.com/navama-xyz/shared-libs-rust.git", tag = "md2docx-v0.1.0", version = "=0.1.0" }
+# The plugin interface (RD v0.7 FR-40).
+egui-plugin = { git = "https://github.com/navama-xyz/shared-libs-rust.git", tag = "egui-plugin-v0.1.0", version = "=0.1.0" }
+serde_json = "1"
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "wayland", "x11", "clipboard"] }
 egui_extras = { version = "0.38.1", default-features = false, features = ["file", "image"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
@@ -21,6 +26,11 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 spellbook = "0.4.2"
+
+[[example]]
+# A plugin for md-editor's own tests (RD v0.9 D-079), built by `cargo test`.
+name = "test_plugin"
+crate-type = ["cdylib"]
 
 [profile.release]
 # Leave debug symbols out of release builds (30 MB → 22.6 MB). LTO would

@@ -4,6 +4,55 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Phases 19 and 20, from the requirements document
+`docs/RD_v0.10_2026-12-24.docx`.
+
+### Added
+
+- Plugins (phase 20a): ☰ menu → Plugins… lists the installed plugins, with
+  Remove, Open folder and Install from file…. A plugin is a single `.so` file;
+  before installing, md-editor shows its name, version, author and description,
+  read from the file without running it, with a warning to install only
+  plugins you trust. Plugins are kept in `~/.local/share/md-editor/plugins`.
+  A file that is not a usable plugin is refused with the reason.
+- `md-editor --mcp` starts the installed MCP plugin (published separately, from
+  github.com/navama-xyz/md-editor-mcp-plugin). Without it, md-editor says so
+  on standard error and exits with an error. While an AI agent is connected, an
+  MCP badge shows in the status bar.
+- Automation hooks for plugins: read the app's state, run its commands,
+  simulate mouse and keyboard input, take screenshots and read where the main
+  parts of the window are.
+- Recording for the MCP plugin (phase 20b): md-editor writes its window's
+  frames into the plugin's ffmpeg at a steady 30 frames a second, with the
+  agent's pointer drawn as a white arrow and a yellow ring where it clicks;
+  the MCP badge is hidden in the video.
+- With `--mcp`, md-editor saves and closes when the agent disconnects.
+
+### Changed
+
+- The shared libraries are used at exact versions set in `Cargo.toml`
+  (md2docx 0.1.0, egui-plugin 0.1.0).
+
+- The divider between the editor and the preview no longer drags: it is a
+  fixed separator and Split is always 50 / 50. The editor and the preview are
+  closed and reopened only with the Split | Editor | Preview switch or
+  Ctrl+Alt+1 / 2 / 3, and a closed pane leaves no grip behind.
+- The sidebar is 240–480 px wide, so its edge always lines up with the divider
+  in the top bar. While you drag its edge it follows the pointer all the way
+  to the window edge; let go left of 240 px and it slides closed.
+- The sidebar slides open and closed in a quarter of a second, instead of
+  appearing or disappearing at once: after a drag, with Ctrl+\\, and when the
+  edge line is clicked.
+- While the sidebar is hidden, the whole left window edge opens it: a thin
+  line from top to bottom instead of a grip. Hovering anywhere on it lights up
+  the whole line; click it to open the sidebar at its last width, or drag it
+  to open it to where you let go. Like the grip, the line dims to 5 % after
+  3 seconds.
+- The split ratio is no longer saved with the session, and a saved sidebar
+  width under 240 px opens as 240 px.
+
 ## [0.1.1] - 2026-12-24
 
 Phase 18, from the requirements document `docs/RD_v0.4_2026-12-24.docx`.

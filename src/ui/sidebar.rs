@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use crate::app::{MdEditorApp, SidebarTab};
-use crate::layout::{self, Drag, Grip};
+use crate::layout;
 use crate::outline;
 use crate::theme::*;
 use crate::ui::panes;
@@ -28,21 +28,34 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
     let ctx = ui.ctx().clone();
     let window_left = ctx.content_rect().left();
     let drag_width = app.layout.sidebar_drag_width(window_left);
-    if !app.layout.saved.sidebar_shown && drag_width.is_none() {
+    let shown = app.layout.saved.sidebar_shown;
+    // While dragged it follows the pointer; otherwise it slides to where it
+    // belongs: open at its width, or closed (RD v0.6 FR-37, D-067).
+    let target = match drag_width {
+        Some(width) => width,
+        None if shown => app.layout.saved.sidebar_width,
+        None => 0.0,
+    };
+    let slide = if drag_width.is_some() { 0.0 } else { layout::SIDEBAR_SLIDE };
+    let width = ctx.animate_value_with_time(egui::Id::unique("sidebar_width"), target, slide).round();
+    if !shown && drag_width.is_none() && width < 1.0 {
         hidden(ui, app);
         return;
     }
-    let width = drag_width.unwrap_or(app.layout.saved.sidebar_width).max(panes::EDGE);
+    // The contents keep their full width and slide out of view to the left,
+    // instead of squeezing.
+    let full = width.max(if drag_width.is_some() { layout::SIDEBAR_MIN } else { app.layout.saved.sidebar_width });
     let response = egui::Panel::left("sidebar")
-        .exact_size(width)
+        .exact_size(width.max(1.0))
         .resizable(false)
         .show_separator_line(false)
         .frame(Frame::new().fill(PANEL))
         .show(ui, |ui| {
             let rect = ui.max_rect();
-            tabs(ui, app, rect);
-            let body = Rect::from_min_max(pos2(rect.left(), rect.top() + TABS_HEIGHT), rect.max);
-            ui.scope_builder(UiBuilder::new().max_rect(body).id_salt("sidebar_body"), |ui| {
+            let (mut inner, content) = slid_contents(ui, full);
+            tabs(&mut inner, app, content);
+            let body = Rect::from_min_max(pos2(content.left(), content.top() + TABS_HEIGHT), content.max);
+            inner.scope_builder(UiBuilder::new().max_rect(body).id_salt("sidebar_body"), |ui| {
                 match app.sidebar_tab {
                     SidebarTab::Files => files(ui, app, body),
                     SidebarTab::Outline => outline(ui, app, body),
@@ -53,32 +66,42 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             rect
         });
     let rect = response.inner;
-    // Released now, it would hide (FR-31, design 18h).
-    if drag_width.is_some_and(|w| w < layout::SIDEBAR_HIDE_BELOW) {
-        panes::veil(&ctx, rect);
-        let y = ctx.input(|i| i.pointer.latest_pos()).map_or(rect.center().y, |p| p.y);
-        panes::hint(&ctx, pos2(rect.right(), y), true, "Release to hide the sidebar");
+    app.mark("sidebar", rect);
+    app.mark("sidebar_edge", Rect::from_x_y_ranges((rect.right() - 3.0)..=(rect.right() + 3.0), rect.y_range()));
+    // The edge is a handle once the sidebar has settled, or while dragged.
+    if drag_width.is_some() || (shown && (width - target).abs() < 0.5) {
+        panes::sidebar_edge(&ctx, &mut app.layout, rect.right(), rect.y_range());
     }
-    panes::sidebar_edge(&ctx, &mut app.layout, rect.right(), rect.y_range());
 }
 
-/// The hidden sidebar (FR-32, design 18b): a line at the window edge with a
-/// grip that opens it.
+/// Where the sidebar's contents go while the panel is narrower than they are
+/// (dragged below 240, or sliding): `full` wide, right-aligned on the panel
+/// and clipped to it, so they slide out of view instead of squeezing.
+///
+/// It is a child that doesn't report its size back to the panel. Otherwise
+/// the panel would grow to fit them and then trim itself from the right, and
+/// the editor would start left of the sidebar's edge.
+fn slid_contents(ui: &mut Ui, full: f32) -> (Ui, Rect) {
+    let rect = ui.max_rect();
+    let content = Rect::from_min_max(pos2(rect.right() - full, rect.top()), rect.max);
+    let mut inner = ui.new_child(UiBuilder::new().max_rect(content).id_salt("sidebar_content"));
+    inner.set_clip_rect(rect.intersect(ui.clip_rect()));
+    (inner, content)
+}
+
+/// The hidden sidebar (FR-32, design 19b): a full-height line at the window
+/// edge, the handle that opens it.
 fn hidden(ui: &mut Ui, app: &mut MdEditorApp) {
     let line = egui::Panel::left("sidebar_hidden")
         .exact_size(panes::EDGE)
         .resizable(false)
         .show_separator_line(false)
-        .frame(Frame::new().fill(BORDER))
+        .frame(Frame::new().fill(BG))
         .show(ui, |ui| ui.max_rect())
         .inner;
     let ctx = ui.ctx().clone();
-    let place = panes::GripPlace { line, inward: true };
-    match panes::grip(&ctx, &mut app.layout, Grip::Sidebar, place, "Drag to open the sidebar   Ctrl+\\") {
-        panes::GripAction::Click => app.layout.show_sidebar(),
-        panes::GripAction::Drag(x) => app.layout.start_drag(Drag::Sidebar, x),
-        panes::GripAction::None => {}
-    }
+    app.mark("sidebar_edge_line", line);
+    panes::edge_line(&ctx, &mut app.layout, line.left(), line.y_range());
 }
 
 fn tabs(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
@@ -337,6 +360,31 @@ fn chevron(painter: &egui::Painter, center: Pos2, open: bool) {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// Dragged to 165 points, with contents laid out 240 wide: the area next
+    /// to the sidebar starts at its edge (the bug: it started ~75 points
+    /// further left, under the sidebar's edge).
+    #[test]
+    fn a_narrow_sidebar_with_wider_contents_keeps_its_width() {
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        let mut central_left = None;
+        for _ in 0..2 {
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                egui::Panel::left("sidebar").exact_size(165.0).resizable(false).frame(Frame::new()).show(ui, |ui| {
+                    let (mut inner, content) = slid_contents(ui, 240.0);
+                    assert_eq!(content.left(), ui.max_rect().right() - 240.0);
+                    // Contents use their whole width, as the file tree's rows do.
+                    inner.allocate_rect(content, Sense::hover());
+                });
+                egui::CentralPanel::default().frame(Frame::new()).show(ui, |ui| central_left = Some(ui.max_rect().left()));
+            });
+            output.textures_delta.clear();
+        }
+        let left = central_left.unwrap();
+        assert!((left - 165.0).abs() < 1.0, "the editor starts at {left}, not at the sidebar's edge");
+    }
 
     #[test]
     fn flash_holds_then_fades_out() {

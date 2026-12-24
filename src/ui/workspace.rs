@@ -1,16 +1,16 @@
 //! Central area: welcome screen, or the editor and preview with an optional
-//! banner. Split view puts them side by side at the saved ratio; Editor or
-//! Preview view shows one, with a grip for the other (RD v0.4 FR-29, FR-30).
+//! banner. Split view puts them side by side, 50 / 50, with a fixed separator;
+//! Editor or Preview view shows one (RD v0.5 FR-29, FR-30).
 
 use eframe::egui::{self, Align2, Frame, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::{MdEditorApp, Pending, PendingChoice};
-use crate::layout::{self, Drag, Grip, View};
+use crate::layout::{self, View};
 use crate::{outline, session};
 use crate::theme::*;
 use crate::ui::banner::{self, Button};
 use crate::sync::{Leader, Pairs};
-use crate::ui::{editor, find_bar, panes, path_bar, preview};
+use crate::ui::{editor, find_bar, path_bar, preview};
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
     egui::CentralPanel::default()
@@ -41,10 +41,14 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                 return;
             }
 
-            let ctx = ui.ctx().clone();
             let panes = panes_layout(app, rect);
+            if let Some(r) = panes.editor {
+                app.mark("editor", r);
+            }
+            if let Some(r) = panes.preview {
+                app.mark("preview", r);
+            }
             let mut editor_rect = panes.editor;
-            app.layout.set_split_area(panes.area.left(), panes.area.right());
 
             // Find bar over the editor column (design 9a); its actions apply
             // before the editor draws, so highlights and selection are current.
@@ -115,7 +119,10 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
                     _ => None,
                 }
             };
-            divider_and_grips(ui, &ctx, app, &panes);
+            // The separator can't be dragged (FR-30, D-063).
+            if let Some(x) = panes.divider {
+                ui.painter().vline(x + 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
+            }
 
             if let Some(preview_view) = &preview_view {
                 if let Some(href) = &preview_view.clicked {
@@ -150,92 +157,27 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
         });
 }
 
-/// Where the editor, the divider and the preview go (RD v0.4, design 18a–18i).
+/// Where the editor, the separator and the preview go (RD v0.5, design 19a,
+/// 19e, 19f).
 struct Panes {
-    /// The space the divider moves in: `rect` without a closed pane's line.
-    area: Rect,
     editor: Option<Rect>,
     preview: Option<Rect>,
-    /// The divider's 1-point line, in Split view.
+    /// The fixed 1-point separator, in Split view.
     divider: Option<f32>,
-    /// The line a closed editor (left) or preview (right) leaves, with its grip.
-    closed: Option<(Grip, Rect)>,
 }
 
 fn panes_layout(app: &MdEditorApp, rect: Rect) -> Panes {
-    let dragged = app.layout.split_drag_editor();
-    // While the divider (or a grip) is dragged, both sides show.
-    let view = if dragged.is_some() { View::Split } else { app.layout.saved.view };
-    let mut area = rect;
-    let mut closed = None;
-    match view {
-        View::Preview => {
-            // Beside the hidden sidebar's grip, the editor's line sits further
-            // in, so the two grips don't touch (design 18i).
-            let left = rect.left() + if app.layout.sidebar_shown() { 0.0 } else { 8.0 };
-            let line = Rect::from_x_y_ranges(left..=(left + panes::EDGE), rect.y_range());
-            area.min.x = line.right();
-            closed = Some((Grip::Editor, line));
-        }
-        View::Editor => {
-            let line = Rect::from_x_y_ranges((rect.right() - panes::EDGE)..=rect.right(), rect.y_range());
-            area.max.x = line.left();
-            closed = Some((Grip::Preview, line));
-        }
-        View::Split => {}
-    }
-    let (editor, preview, divider) = match view {
+    match app.layout.saved.view {
         View::Split => {
-            let total = area.width();
-            let width = dragged.unwrap_or_else(|| layout::editor_width(app.layout.saved.ratio, total));
-            let x = (area.left() + width.clamp(1.0, (total - 2.0).max(1.0))).round();
-            (
-                Some(Rect::from_min_max(area.min, pos2(x, area.bottom()))),
-                Some(Rect::from_min_max(pos2(x + 1.0, area.top()), area.max)),
-                Some(x),
-            )
-        }
-        View::Editor => (Some(area), None, None),
-        View::Preview => (None, Some(area), None),
-    };
-    Panes { area, editor, preview, divider, closed }
-}
-
-/// The divider with its handle, the veil and hint while a drag would close a
-/// side, and a closed pane's line and grip (FR-30, FR-35).
-fn divider_and_grips(ui: &Ui, ctx: &egui::Context, app: &mut MdEditorApp, panes: &Panes) {
-    if let Some(x) = panes.divider {
-        ui.painter().vline(x + 0.5, panes.area.y_range(), Stroke::new(1.0, BORDER));
-        panes::divider(ctx, &mut app.layout, x, panes.area);
-        let closing = app
-            .layout
-            .split_drag_editor()
-            .and_then(|editor| layout::split_closing(editor, panes.area.width()));
-        let target = match closing {
-            Some(View::Preview) => panes.editor.map(|r| (r, "Release to close the editor", true)),
-            Some(View::Editor) => panes.preview.map(|r| (r, "Release to close the preview", false)),
-            _ => None,
-        };
-        if let Some((rect, text, right_of)) = target {
-            panes::veil(ctx, rect);
-            let y = ctx.input(|i| i.pointer.latest_pos()).map_or(panes.area.center().y, |p| p.y);
-            panes::hint(ctx, pos2(x, y), right_of, text);
-        }
-    }
-    if let Some((grip, line)) = panes.closed {
-        ui.painter().rect_filled(line, 0, BORDER);
-        let (tooltip, inward) = match grip {
-            Grip::Editor => ("Drag to open the editor", true),
-            _ => ("Drag to open the preview", false),
-        };
-        match panes::grip(ctx, &mut app.layout, grip, panes::GripPlace { line, inward }, tooltip) {
-            panes::GripAction::Click => app.set_view(View::Split, ctx),
-            panes::GripAction::Drag(x) => {
-                let area = Drag::Split { left: panes.area.left(), right: panes.area.right() };
-                app.layout.start_drag(area, x);
+            let x = rect.left() + layout::editor_width(rect.width());
+            Panes {
+                editor: Some(Rect::from_min_max(rect.min, pos2(x, rect.bottom()))),
+                preview: Some(Rect::from_min_max(pos2(x + 1.0, rect.top()), rect.max)),
+                divider: Some(x),
             }
-            panes::GripAction::None => {}
         }
+        View::Editor => Panes { editor: Some(rect), preview: None, divider: None },
+        View::Preview => Panes { editor: None, preview: Some(rect), divider: None },
     }
 }
 

@@ -22,6 +22,12 @@ use crate::ui::preview::PreviewState;
 use crate::editing::{self, Format, ListKind};
 use crate::{find, paste, text_stats, theme, ui};
 
+// The automation hooks a plugin uses (RD v0.7 FR-43); a child module so it
+// can reach the app's own fields.
+#[path = "automation.rs"]
+mod automation;
+pub use automation::Automation;
+
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const OPEN_FILE: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::O);
@@ -118,6 +124,14 @@ pub struct MdEditorApp {
     pub settings_open: bool,
     /// The About window is open (FR-27).
     pub about_open: bool,
+    /// The Plugins window, while open (RD v0.7 FR-38).
+    pub plugins: Option<ui::plugins_window::PluginsWindow>,
+    /// A running plugin and its requests (--mcp, RD v0.7 FR-42).
+    pub automation: Option<Automation>,
+    /// Main UI parts drawn this frame, and as of the last one, for
+    /// `layout.get` (FR-43).
+    pub ui_rects: Vec<(&'static str, egui::Rect)>,
+    pub ui_rects_last: Vec<(&'static str, egui::Rect)>,
     /// Monospace fonts on the system, listed the first time they are needed.
     mono_fonts: Option<Vec<String>>,
     /// The spell checker (phase 12) and which lines of the open file are code.
@@ -197,6 +211,10 @@ impl MdEditorApp {
             settings_modified,
             settings_open: false,
             about_open: false,
+            plugins: None,
+            automation: None,
+            ui_rects: Vec::new(),
+            ui_rects_last: Vec::new(),
             mono_fonts: None,
             export_pending: None,
             speller: Speller::new(settings::path().and_then(|p| p.parent().map(|d| d.join("dictionary.txt")))),
@@ -619,6 +637,29 @@ impl MdEditorApp {
         self.settings_open = true;
     }
 
+    /// ☰ menu → Plugins… (RD v0.7 FR-38, design 20a).
+    pub fn open_plugins(&mut self) {
+        self.menu_open = false;
+        self.plugins = Some(ui::plugins_window::PluginsWindow::new());
+    }
+
+    /// Install from file… in the Plugins window.
+    pub fn pick_plugin(&mut self, ctx: &egui::Context) {
+        self.picker.open_plugin(ctx);
+    }
+
+    /// Loads the installed plugin at `path` for `feature` and starts it
+    /// (`--mcp`, FR-42). Its requests are answered once a frame.
+    pub fn start_plugin(&mut self, path: &Path, feature: &str, ctx: &egui::Context) -> Result<(), String> {
+        self.automation = Some(Automation::start(path, feature, ctx)?);
+        Ok(())
+    }
+
+    /// Notes where a main UI part was drawn this frame (`layout.get`).
+    pub fn mark(&mut self, part: &'static str, rect: egui::Rect) {
+        self.ui_rects.push((part, rect));
+    }
+
     pub fn open_about(&mut self) {
         self.menu_open = false;
         self.about_open = true;
@@ -828,8 +869,8 @@ impl MdEditorApp {
     }
 
     /// Switches the view (FR-29): the path bar's switch and Ctrl+Alt+1/2/3.
-    pub fn set_view(&mut self, view: View, ctx: &egui::Context) {
-        self.layout.set_view(view, ctx.input(|i| i.time));
+    pub fn set_view(&mut self, view: View) {
+        self.layout.set_view(view);
     }
 
     /// Find works in the editor: with the editor closed, back to Split.
@@ -1110,13 +1151,13 @@ impl MdEditorApp {
                 self.find_step(true);
             }
         }
-        // Layout (RD v0.4 FR-29, FR-32); by physical key, so they work on any layout.
+        // Layout (RD v0.5 FR-29, FR-32); by physical key, so they work on any layout.
         if take_key(ctx, Modifiers::COMMAND, Key::Backslash) {
             self.layout.toggle_sidebar(ctx.input(|i| i.time));
         }
         for (key, view) in VIEW_KEYS {
             if take_key(ctx, Modifiers::COMMAND.plus(Modifiers::ALT), key) {
-                self.set_view(view, ctx);
+                self.set_view(view);
             }
         }
         self.handle_editor_keys(ctx);
@@ -1161,11 +1202,18 @@ impl MdEditorApp {
 impl eframe::App for MdEditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.ui_rects_last = std::mem::take(&mut self.ui_rects);
+        self.serve_plugin(&ctx);
         ui::panes::update_drag(&ctx, &mut self.layout);
         match self.picker.poll() {
             Some(Picked::Folder(root)) => self.set_folder(root, None, &ctx),
             Some(Picked::File(file)) => self.open_picked_file(file, &ctx),
             Some(Picked::ExportTo(out)) => self.finish_export(out, &ctx),
+            Some(Picked::Plugin(file)) => {
+                if let Some(window) = self.plugins.as_mut() {
+                    window.picked(file);
+                }
+            }
             None => {}
         }
         self.handle_disk_changes();
@@ -1179,12 +1227,30 @@ impl eframe::App for MdEditorApp {
         ui::spell_menu::show(&ctx, self);
         ui::settings_window::show(&ctx, self);
         ui::about_window::show(&ctx, self);
+        ui::plugins_window::show(&ctx, self);
+        let screen = ctx.content_rect();
+        self.mark("window", screen);
+        if let Some(automation) = self.automation.as_mut() {
+            automation.after_frame(&ctx);
+        }
 
         self.autosave(&ctx);
         self.track_session(&ctx);
     }
 
+    /// Simulated input from a plugin (FR-43), one batch a frame.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let now = ctx.input(|i| i.time);
+        if let Some(batch) = self.automation.as_mut().and_then(|a| a.next_input(now)) {
+            raw_input.events.extend(batch);
+            ctx.request_repaint_after(automation::FRAME);
+        }
+    }
+
     fn on_exit(&mut self) {
+        if let Some(automation) = self.automation.as_mut() {
+            automation.leave();
+        }
         self.flush_saves();
         self.set_selection = None;
         self.write_session(self.snapshot());

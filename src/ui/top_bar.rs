@@ -95,6 +95,8 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
 
             // ☰ menu button (design 8a/8c)
             let menu_button = Rect::from_min_size(pos2(rect.left() + 12.0, mid_y - 14.0), vec2(28.0, 28.0));
+            app.mark("top_bar", rect);
+            app.mark("menu_button", menu_button);
             let response = ui
                 .interact(menu_button, ui.scope_id().with("menu"), Sense::click())
                 .on_hover_text("Menu");
@@ -225,6 +227,7 @@ enum MenuAction {
     Replace,
     Export(md2docx::PageSize),
     Settings,
+    Plugins,
     About,
 }
 
@@ -341,6 +344,10 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
                 if plain_row(ui, "Settings…", Some("Ctrl+,"), true, &mut open) {
                     action = Some(MenuAction::Settings);
                 }
+                // RD v0.7 FR-38, design 20a.
+                if plain_row(ui, "Plugins…", None, true, &mut open) {
+                    action = Some(MenuAction::Plugins);
+                }
                 if plain_row(ui, "About md-editor", None, true, &mut open) {
                     action = Some(MenuAction::About);
                 }
@@ -412,6 +419,7 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
         Some(MenuAction::OpenFolder) => app.open_folder_dialog(&ctx),
         Some(MenuAction::Recent(entry)) => app.open_recent(entry, &ctx),
         Some(MenuAction::Settings) => app.open_settings(),
+        Some(MenuAction::Plugins) => app.open_plugins(),
         Some(MenuAction::About) => app.open_about(),
         Some(MenuAction::Find) => app.open_find(false),
         Some(MenuAction::Replace) => app.open_find(true),

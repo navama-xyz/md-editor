@@ -29,6 +29,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     let painter = ui.painter().clone();
     painter.rect_filled(rect, 0, BG);
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, BORDER));
+    app.mark("path_bar", rect);
     let switch_left = view_switch(ui, app, rect);
     let crumbs = Rect::from_x_y_ranges(rect.left()..=(switch_left - 8.0).max(rect.left()), rect.y_range());
 
@@ -111,6 +112,7 @@ fn view_switch(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) -> f32 {
     let mut chosen = None;
     for (i, (view, width)) in View::ALL.iter().zip(&widths).enumerate() {
         let r = Rect::from_min_size(pos2(x, outer.top() + OUTER), vec2(*width, SEGMENT));
+        app.mark(["view_split", "view_editor", "view_preview"][i], r);
         let response = ui
             .interact(r, ui.scope_id().with(("view", i)), Sense::click())
             .on_hover_text(format!("{} (Ctrl+Alt+{})", view.label(), i + 1));
@@ -132,7 +134,7 @@ fn view_switch(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) -> f32 {
         x += width + 2.0;
     }
     if let Some(view) = chosen {
-        app.set_view(view, ui.ctx());
+        app.set_view(view);
     }
     outer.left()
 }

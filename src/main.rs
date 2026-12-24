@@ -10,6 +10,7 @@ mod markdown;
 mod outline;
 mod paste;
 mod picker;
+mod plugins;
 mod remote;
 mod session;
 mod settings;
@@ -23,7 +24,26 @@ mod watch;
 
 use eframe::egui;
 
+/// The message for `--mcp` without the MCP plugin (RD v0.7 FR-42).
+const NO_MCP_PLUGIN: &str = "The MCP plugin is not installed: ☰ menu → Plugins… → Install from file…";
+
 fn main() -> eframe::Result {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    // `md-editor --mcp`: an AI agent drives md-editor through the MCP plugin,
+    // over standard input and output (RD v0.7 FR-42). Checked before the
+    // window opens, so the agent sees the error at once.
+    let mcp_plugin = if args.iter().any(|a| a == "--mcp") {
+        match plugins::dir().and_then(|d| plugins::for_feature(&d, plugins::MCP_FEATURE)) {
+            Some(plugin) => Some(plugin.path),
+            None => {
+                eprintln!("{NO_MCP_PLUGIN}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
+    let folder_arg = args.iter().find(|a| *a != "--mcp").map(std::path::PathBuf::from);
     let state_dir = session::state_dir();
     let session = state_dir.as_deref().map(session::Session::load).unwrap_or_default();
     let options = eframe::NativeOptions {
@@ -44,9 +64,15 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             let mut app = app::MdEditorApp::new(cc, state_dir, session.clone());
             // `md-editor <folder>` opens that folder instead of the last session.
-            match std::env::args_os().nth(1).map(std::path::PathBuf::from) {
+            match folder_arg {
                 Some(dir) if dir.is_dir() => app.open_folder(dir, &cc.egui_ctx),
                 _ => app.restore(&session, &cc.egui_ctx),
+            }
+            if let Some(path) = &mcp_plugin
+                && let Err(e) = app.start_plugin(path, plugins::MCP_FEATURE, &cc.egui_ctx)
+            {
+                eprintln!("The MCP plugin could not start: {e}");
+                std::process::exit(1);
             }
             Ok(Box::new(app))
         }),

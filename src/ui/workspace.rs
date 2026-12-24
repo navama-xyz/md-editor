@@ -42,6 +42,12 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             }
 
             let panes = panes_layout(app, rect);
+            if let Some(r) = panes.editor {
+                app.mark("editor", r);
+            }
+            if let Some(r) = panes.preview {
+                app.mark("preview", r);
+            }
             let mut editor_rect = panes.editor;
 
             // Find bar over the editor column (design 9a); its actions apply

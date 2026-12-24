@@ -66,6 +66,8 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             rect
         });
     let rect = response.inner;
+    app.mark("sidebar", rect);
+    app.mark("sidebar_edge", Rect::from_x_y_ranges((rect.right() - 3.0)..=(rect.right() + 3.0), rect.y_range()));
     // The edge is a handle once the sidebar has settled, or while dragged.
     if drag_width.is_some() || (shown && (width - target).abs() < 0.5) {
         panes::sidebar_edge(&ctx, &mut app.layout, rect.right(), rect.y_range());
@@ -98,6 +100,7 @@ fn hidden(ui: &mut Ui, app: &mut MdEditorApp) {
         .show(ui, |ui| ui.max_rect())
         .inner;
     let ctx = ui.ctx().clone();
+    app.mark("sidebar_edge_line", line);
     panes::edge_line(&ctx, &mut app.layout, line.left(), line.y_range());
 }
 

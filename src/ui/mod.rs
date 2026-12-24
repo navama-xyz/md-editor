@@ -4,6 +4,7 @@ pub mod editor;
 pub mod find_bar;
 pub mod panes;
 pub mod path_bar;
+pub mod plugins_window;
 pub mod preview;
 pub mod settings_window;
 pub mod sidebar;

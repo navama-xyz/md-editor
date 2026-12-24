@@ -12,6 +12,8 @@ pub enum Picked {
     File(PathBuf),
     /// Where to save a DOCX export.
     ExportTo(PathBuf),
+    /// A plugin file to install (RD v0.7 FR-39).
+    Plugin(PathBuf),
 }
 
 #[derive(Default)]
@@ -33,6 +35,17 @@ impl Picker {
                 .add_filter("Markdown", &["md", "markdown"])
                 .pick_file()
                 .map(Picked::File)
+        });
+    }
+
+    /// Install from file… in the Plugins window: a plugin .so.
+    pub fn open_plugin(&mut self, ctx: &egui::Context) {
+        self.run(ctx, || {
+            rfd::FileDialog::new()
+                .set_title("Install plugin")
+                .add_filter("Plugin", &["so"])
+                .pick_file()
+                .map(Picked::Plugin)
         });
     }
 

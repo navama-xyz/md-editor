@@ -6,9 +6,29 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
-Phase 19, from the requirements document `docs/RD_v0.6_2026-12-24.docx`.
+Phases 19 and 20a, from the requirements document
+`docs/RD_v0.9_2026-12-24.docx`.
+
+### Added
+
+- Plugins (phase 20a): ☰ menu → Plugins… lists the installed plugins, with
+  Remove, Open folder and Install from file…. A plugin is a single `.so` file;
+  before installing, md-editor shows its name, version, author and description,
+  read from the file without running it, with a warning to install only
+  plugins you trust. Plugins are kept in `~/.local/share/md-editor/plugins`.
+  A file that is not a usable plugin is refused with the reason.
+- `md-editor --mcp` starts the installed MCP plugin (published separately, from
+  github.com/navama-xyz/md-editor-mcp-plugin). Without it, md-editor says so
+  on standard error and exits with an error. While an AI agent is connected, an
+  MCP badge shows in the status bar.
+- Automation hooks for plugins: read the app's state, run its commands,
+  simulate mouse and keyboard input, take screenshots and read where the main
+  parts of the window are.
 
 ### Changed
+
+- The shared libraries are used at exact versions set in `Cargo.toml`
+  (md2docx 0.1.0, egui-plugin 0.1.0).
 
 - The divider between the editor and the preview no longer drags: it is a
   fixed separator and Split is always 50 / 50. The editor and the preview are

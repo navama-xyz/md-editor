@@ -107,6 +107,7 @@ pub fn edge_line(ctx: &Context, layout: &mut Layout, left: f32, y: egui::Rangef)
         layout.show_sidebar();
     }
     if response.hovered() {
-        response.on_hover_text("Click or drag to open the sidebar   Ctrl+\\");
+        // At the pointer: the line is as tall as the window.
+        response.on_hover_text_at_pointer("Click or drag to open the sidebar   Ctrl+\\");
     }
 }

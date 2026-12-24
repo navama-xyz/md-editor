@@ -40,7 +40,6 @@ pub const ACCENT: Color32 = Color32::from_rgb(0xF2, 0xC9, 0x4C);
 // Sizes from the design
 pub const TOP_BAR_HEIGHT: f32 = 44.0;
 pub const STATUS_BAR_HEIGHT: f32 = 24.0;
-pub const SIDEBAR_WIDTH: f32 = 240.0;
 
 /// Font family for semi-bold UI text (Inter SemiBold).
 pub fn ui_strong() -> FontFamily {
@@ -163,7 +162,8 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Draws the app logo (the app icon, design 14a) so its tile fills `rect`.
+/// Draws the app logo (the app icon without the band, design 14b; RD D-055)
+/// so its tile fills `rect`.
 /// The icon images have a transparent margin of 32/448 of the tile's size.
 pub fn paint_logo(ui: &egui::Ui, rect: egui::Rect) {
     let pixels = rect.width() * ui.ctx().pixels_per_point();

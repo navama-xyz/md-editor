@@ -1,11 +1,13 @@
 //! Path bar above the editor and preview (design 8a/8b): where the open file
 //! is, from the folder root. Clicking a folder shows it in the Files tab.
+//! At its right end, the Split | Editor | Preview switch (RD v0.4 FR-29).
 
 use std::path::PathBuf;
 
-use eframe::egui::{Align2, CursorIcon, Rect, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{Align2, CursorIcon, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::MdEditorApp;
+use crate::layout::View;
 use crate::theme::*;
 
 /// Same as the sidebar tabs, so their bottom borders form one line (design 9a).
@@ -27,6 +29,8 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     let painter = ui.painter().clone();
     painter.rect_filled(rect, 0, BG);
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, BORDER));
+    let switch_left = view_switch(ui, app, rect);
+    let crumbs = Rect::from_x_y_ranges(rect.left()..=(switch_left - 8.0).max(rect.left()), rect.y_range());
 
     let (Some(folder), Some(doc)) = (&app.folder, app.active_doc()) else {
         return;
@@ -37,7 +41,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
 
     let text_width = |text: &str| painter.layout_no_wrap(text.to_owned(), ui_font(12.0), TEXT).size().x;
     let sep_width = text_width("/");
-    let segments = fit(&parts, rect.width() - LEFT * 2.0 - DOT_ROOM, |s| text_width(s) + PAD * 2.0, sep_width);
+    let segments = fit(&parts, crumbs.width() - LEFT * 2.0 - DOT_ROOM, |s| text_width(s) + PAD * 2.0, sep_width);
 
     let mid_y = rect.center().y;
     let mut x = rect.left() + LEFT;
@@ -51,7 +55,7 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
         let width = text_width(&segment.label) + PAD * 2.0;
         let r = Rect::from_min_size(pos2(x, mid_y - SEGMENT_HEIGHT / 2.0), vec2(width, SEGMENT_HEIGHT));
         // Keep the last pieces inside the bar if the window is very narrow.
-        let clip = painter.with_clip_rect(rect);
+        let clip = painter.with_clip_rect(crumbs);
         let color = match &segment.folder {
             Some(dir) => {
                 let response = ui
@@ -84,6 +88,53 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     if let Some(dir) = reveal {
         app.reveal_in_files(dir);
     }
+}
+
+/// The Split | Editor | Preview switch at the bar's right end (FR-29,
+/// design 18a); returns its left edge.
+fn view_switch(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) -> f32 {
+    const PAD_X: f32 = 10.0;
+    const OUTER: f32 = 2.0;
+    const SEGMENT: f32 = 21.0;
+    let painter = ui.painter().clone();
+    let widths: Vec<f32> = View::ALL
+        .iter()
+        .map(|v| painter.layout_no_wrap(v.label().to_owned(), ui_font(11.0), TEXT).size().x + PAD_X * 2.0)
+        .collect();
+    let total = widths.iter().sum::<f32>() + OUTER * 2.0 + 2.0 * (widths.len() - 1) as f32;
+    let outer = Rect::from_min_size(
+        pos2(rect.right() - 12.0 - total, rect.center().y - (SEGMENT + OUTER * 2.0) / 2.0),
+        vec2(total, SEGMENT + OUTER * 2.0),
+    );
+    painter.rect(outer, 5, PANEL, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+    let mut x = outer.left() + OUTER;
+    let mut chosen = None;
+    for (i, (view, width)) in View::ALL.iter().zip(&widths).enumerate() {
+        let r = Rect::from_min_size(pos2(x, outer.top() + OUTER), vec2(*width, SEGMENT));
+        let response = ui
+            .interact(r, ui.scope_id().with(("view", i)), Sense::click())
+            .on_hover_text(format!("{} (Ctrl+Alt+{})", view.label(), i + 1));
+        let active = app.layout.saved.view == *view;
+        if active {
+            painter.rect_filled(r, 3, BORDER);
+        }
+        let color = if active {
+            TEXT
+        } else if response.hovered() {
+            TEXT_DIM
+        } else {
+            TEXT_MUTED
+        };
+        painter.text(r.center(), Align2::CENTER_CENTER, view.label(), ui_font(11.0), color);
+        if response.clicked() {
+            chosen = Some(*view);
+        }
+        x += width + 2.0;
+    }
+    if let Some(view) = chosen {
+        app.set_view(view, ui.ctx());
+    }
+    outer.left()
 }
 
 /// The segments to draw in `max_width`: leading folders give way to a "…"

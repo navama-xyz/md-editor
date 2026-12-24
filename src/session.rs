@@ -7,6 +7,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::layout::{self, View};
+
 /// How many recent files are kept.
 pub const MAX_RECENT: usize = 10;
 
@@ -26,6 +28,8 @@ pub struct Session {
     pub maximized: bool,
     /// The sidebar shows the Outline tab instead of Files.
     pub outline: bool,
+    /// Sidebar width and visibility, split ratio and view (FR-33).
+    pub layout: layout::Saved,
 }
 
 impl Default for Session {
@@ -39,6 +43,7 @@ impl Default for Session {
             window: None,
             maximized: false,
             outline: false,
+            layout: layout::Saved::default(),
         }
     }
 }
@@ -80,9 +85,22 @@ impl Session {
                 }
                 "maximized" => session.maximized = value == "true",
                 "sidebar" => session.outline = value == "outline",
+                "sidebar_width" => {
+                    if let Ok(w) = value.parse() {
+                        session.layout.sidebar_width = w;
+                    }
+                }
+                "sidebar_shown" => session.layout.sidebar_shown = value != "false",
+                "split" => {
+                    if let Ok(r) = value.parse() {
+                        session.layout.ratio = r;
+                    }
+                }
+                "view" => session.layout.view = View::from_key(&value).unwrap_or_default(),
                 _ => {}
             }
         }
+        session.layout = session.layout.sanitized();
         session
     }
 
@@ -105,6 +123,11 @@ impl Session {
         }
         out.push_str(&format!("maximized = {}\n", self.maximized));
         out.push_str(if self.outline { "sidebar = outline\n" } else { "sidebar = files\n" });
+        let l = &self.layout;
+        out.push_str(&format!("sidebar_width = {}\n", l.sidebar_width.round()));
+        out.push_str(&format!("sidebar_shown = {}\n", l.sidebar_shown));
+        out.push_str(&format!("split = {:.4}\n", l.ratio));
+        out.push_str(&format!("view = {}\n", l.view.key()));
         write_atomic(&dir.join("session"), &out)
     }
 }
@@ -202,6 +225,7 @@ mod tests {
             window: Some([1280.0, 800.0]),
             maximized: true,
             outline: true,
+            layout: layout::Saved { sidebar_width: 320.0, sidebar_shown: false, ratio: 0.625, view: View::Preview },
         };
         session.save(&dir).unwrap();
         assert_eq!(Session::load(&dir), session);
@@ -211,7 +235,7 @@ mod tests {
     fn missing_or_broken_files_give_defaults() {
         let dir = temp_dir();
         assert_eq!(Session::load(&dir), Session::default());
-        fs::write(dir.join("session"), "cursor = x\nwindow = 5 5\nnonsense\n").unwrap();
+        fs::write(dir.join("session"), "cursor = x\nwindow = 5 5\nsplit = x\nview = both\nnonsense\n").unwrap();
         assert_eq!(Session::load(&dir), Session::default());
     }
 

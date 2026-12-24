@@ -84,7 +84,7 @@ impl PreviewState {
         self.key.as_ref().is_some_and(|(p, _)| p == path).then(|| self.doc.clone())
     }
 
-    fn update(&mut self, doc: &Document, ctx: &egui::Context) {
+    pub fn update(&mut self, doc: &Document, ctx: &egui::Context) {
         let key = (doc.path.clone(), doc.revision());
         if self.key.as_ref() == Some(&key) {
             return;

@@ -55,7 +55,9 @@ The app also keeps your own files, which `sudo dnf remove md-editor` leaves:
 ![Settings](docs/images/settings.png)
 
 Also: outline, spell check, autosave, images in the preview, GitHub Flavored
-Markdown.
+Markdown, and a layout you can change: drag the sidebar's edge or the divider
+between the editor and the preview to resize them or to close one, or pick
+Split, Editor or Preview at the right of the path bar.
 
 ## Build
 
@@ -85,6 +87,8 @@ The version tag is optional; without it the version comes from `Cargo.toml`.
 | Code / link | Ctrl+E / Ctrl+K |
 | Heading 1–6 / none | Ctrl+1 … Ctrl+6 / Ctrl+0 |
 | Numbered / bullet / task list | Ctrl+Shift+7 / 8 / 9 |
+| Show / hide the sidebar | Ctrl+\\ |
+| Split / editor only / preview only | Ctrl+Alt+1 / 2 / 3 |
 | Word wrap | Alt+Z |
 | Export to DOCX | Ctrl+Shift+E |
 | Settings | Ctrl+, |

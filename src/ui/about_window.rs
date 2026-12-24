@@ -9,7 +9,7 @@ use crate::version::version;
 
 const WIDTH: f32 = 400.0;
 const WEBSITE: &str = "https://navama.xyz";
-const SOURCE: &str = "https://github.com/zukigit/md-editor";
+const SOURCE: &str = "https://github.com/navama-xyz/md-editor";
 
 enum Action {
     Close,

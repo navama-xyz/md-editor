@@ -7,6 +7,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
 use crate::document::{DiskChange, Document};
 use crate::folder::{self, FolderTree};
+use crate::layout::{Layout, View};
 use crate::markdown::{self, Doc, LinkTarget};
 use crate::outline::{self, Heading};
 use crate::picker::{Picked, Picker};
@@ -32,6 +33,8 @@ const FIND_PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, 
 const TOGGLE_WRAP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::Z);
 const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
 const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::E);
+/// Ctrl+Alt+1/2/3: Split, Editor only, Preview only (RD v0.4 FR-29).
+const VIEW_KEYS: [(Key, View); 3] = [(Key::Num1, View::Split), (Key::Num2, View::Editor), (Key::Num3, View::Preview)];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SidebarTab {
@@ -138,6 +141,11 @@ pub struct MdEditorApp {
     pub editor_focus_line: usize,
     /// Collapsed outline sections of the open file (heading keys).
     pub outline_collapsed: HashSet<String>,
+    /// Sidebar, editor and preview sizes and which are shown (RD v0.4 phase 18).
+    pub layout: Layout,
+    /// Source line and y of the preview's blocks, from the last frame it was
+    /// drawn (outline jumps while the editor is closed).
+    pub preview_blocks: Vec<(usize, f32)>,
     /// A folder to scroll into view in the Files tab on the next frame.
     pub reveal_row: Option<PathBuf>,
     /// A folder row to flash in the Files tab, and since when (path bar clicks).
@@ -201,6 +209,8 @@ impl MdEditorApp {
             editor_line_tops: Vec::new(),
             editor_focus_line: 0,
             outline_collapsed: HashSet::new(),
+            layout: Layout::new(session.layout),
+            preview_blocks: Vec::new(),
             outline_cache: None,
             reveal_row: None,
             flash_row: None,
@@ -437,6 +447,7 @@ impl MdEditorApp {
             window: self.window,
             maximized: self.maximized,
             outline: self.sidebar_tab == SidebarTab::Outline,
+            layout: self.layout.saved,
         }
     }
 
@@ -806,6 +817,7 @@ impl MdEditorApp {
     /// the selected text when there is any.
     pub fn open_find(&mut self, replace: bool) {
         self.menu_open = false;
+        self.show_editor();
         let selected = self.active_doc().and_then(|doc| {
             let (start, end) = self.selection;
             (start < end).then(|| doc.text.chars().skip(start).take(end - start).collect::<String>())
@@ -815,17 +827,21 @@ impl MdEditorApp {
         self.find_action = Some(find_bar::Action::Search);
     }
 
-    /// Toggles the find bar from the top bar's search button.
-    pub fn toggle_find(&mut self) {
-        if self.find.open {
-            self.find_action = Some(find_bar::Action::Close);
-        } else {
-            self.open_find(false);
+    /// Switches the view (FR-29): the path bar's switch and Ctrl+Alt+1/2/3.
+    pub fn set_view(&mut self, view: View, ctx: &egui::Context) {
+        self.layout.set_view(view, ctx.input(|i| i.time));
+    }
+
+    /// Find works in the editor: with the editor closed, back to Split.
+    fn show_editor(&mut self) {
+        if !self.layout.saved.view.shows_editor() {
+            self.layout.saved.view = View::Split;
         }
     }
 
     /// F3 / Shift+F3: the next or previous match, opening the bar if needed.
     fn find_step(&mut self, forward: bool) {
+        self.show_editor();
         if !self.find.open {
             self.find.open(false, None);
         }
@@ -957,7 +973,13 @@ impl MdEditorApp {
             index += 1;
         }
         self.set_selection = Some(Selection { start: index, end: index, focus: true });
-        if let Some(&y) = self.editor_line_tops.get(line) {
+        if !self.layout.saved.view.shows_editor() {
+            // Preview only: scroll the preview to the heading's block instead.
+            let block = self.preview_blocks.iter().take_while(|&&(l, _)| l <= line).last();
+            if let Some(&(_, y)) = block {
+                self.scroll_sync.set_preview = Some((y - JUMP_MARGIN).max(0.0));
+            }
+        } else if let Some(&y) = self.editor_line_tops.get(line) {
             self.scroll_sync.set_editor = Some((y - JUMP_MARGIN).max(0.0));
         }
     }
@@ -1088,6 +1110,15 @@ impl MdEditorApp {
                 self.find_step(true);
             }
         }
+        // Layout (RD v0.4 FR-29, FR-32); by physical key, so they work on any layout.
+        if take_key(ctx, Modifiers::COMMAND, Key::Backslash) {
+            self.layout.toggle_sidebar(ctx.input(|i| i.time));
+        }
+        for (key, view) in VIEW_KEYS {
+            if take_key(ctx, Modifiers::COMMAND.plus(Modifiers::ALT), key) {
+                self.set_view(view, ctx);
+            }
+        }
         self.handle_editor_keys(ctx);
         if ctx.input_mut(|i| i.consume_shortcut(&TOGGLE_WRAP)) {
             self.change_settings(ctx, |s| s.word_wrap = !s.word_wrap);
@@ -1130,6 +1161,7 @@ impl MdEditorApp {
 impl eframe::App for MdEditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        ui::panes::update_drag(&ctx, &mut self.layout);
         match self.picker.poll() {
             Some(Picked::Folder(root)) => self.set_folder(root, None, &ctx),
             Some(Picked::File(file)) => self.open_picked_file(file, &ctx),

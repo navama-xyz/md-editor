@@ -17,7 +17,7 @@ Summary:        Lightweight Markdown editor with live preview
 # Bitstream-Vera), en_US Hunspell dictionary from SCOWL (as Fedora's
 # hunspell-en-US).
 License:        MIT AND OFL-1.1 AND Bitstream-Vera AND LGPL-2.1-or-later AND LGPL-2.1-only AND BSD-3-Clause-Modification
-URL:            https://github.com/zukigit/md-editor
+URL:            https://github.com/navama-xyz/md-editor
 ExclusiveArch:  x86_64
 
 # Loaded at run time (dlopen), so rpm cannot find them by itself.

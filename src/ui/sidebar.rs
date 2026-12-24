@@ -8,8 +8,10 @@ use eframe::egui::{
 };
 
 use crate::app::{MdEditorApp, SidebarTab};
+use crate::layout::{self, Drag, Grip};
 use crate::outline;
 use crate::theme::*;
+use crate::ui::panes;
 
 const ROW_HEIGHT: f32 = 26.0;
 /// The path bar's folder flash: held, then faded out (seconds).
@@ -23,8 +25,16 @@ enum Click {
 }
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
-    egui::Panel::left("sidebar")
-        .exact_size(SIDEBAR_WIDTH)
+    let ctx = ui.ctx().clone();
+    let window_left = ctx.content_rect().left();
+    let drag_width = app.layout.sidebar_drag_width(window_left);
+    if !app.layout.saved.sidebar_shown && drag_width.is_none() {
+        hidden(ui, app);
+        return;
+    }
+    let width = drag_width.unwrap_or(app.layout.saved.sidebar_width).max(panes::EDGE);
+    let response = egui::Panel::left("sidebar")
+        .exact_size(width)
         .resizable(false)
         .show_separator_line(false)
         .frame(Frame::new().fill(PANEL))
@@ -40,7 +50,35 @@ pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
             });
             ui.painter()
                 .vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, BORDER));
+            rect
         });
+    let rect = response.inner;
+    // Released now, it would hide (FR-31, design 18h).
+    if drag_width.is_some_and(|w| w < layout::SIDEBAR_HIDE_BELOW) {
+        panes::veil(&ctx, rect);
+        let y = ctx.input(|i| i.pointer.latest_pos()).map_or(rect.center().y, |p| p.y);
+        panes::hint(&ctx, pos2(rect.right(), y), true, "Release to hide the sidebar");
+    }
+    panes::sidebar_edge(&ctx, &mut app.layout, rect.right(), rect.y_range());
+}
+
+/// The hidden sidebar (FR-32, design 18b): a line at the window edge with a
+/// grip that opens it.
+fn hidden(ui: &mut Ui, app: &mut MdEditorApp) {
+    let line = egui::Panel::left("sidebar_hidden")
+        .exact_size(panes::EDGE)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::new().fill(BORDER))
+        .show(ui, |ui| ui.max_rect())
+        .inner;
+    let ctx = ui.ctx().clone();
+    let place = panes::GripPlace { line, inward: true };
+    match panes::grip(&ctx, &mut app.layout, Grip::Sidebar, place, "Drag to open the sidebar   Ctrl+\\") {
+        panes::GripAction::Click => app.layout.show_sidebar(),
+        panes::GripAction::Drag(x) => app.layout.start_drag(Drag::Sidebar, x),
+        panes::GripAction::None => {}
+    }
 }
 
 fn tabs(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {

@@ -6,6 +6,30 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
+Phase 18, from the requirements document `docs/RD_v0.4_2026-12-24.docx`.
+
+### Added
+
+- A Split | Editor | Preview switch at the right of the path bar, and
+  Ctrl+Alt+1 / 2 / 3, to show both panes, only the editor or only the preview.
+- The divider between the editor and the preview can be dragged; each side
+  keeps at least 240 px. Dragging it further closes that side, and the grip it
+  leaves at the window edge opens it again (click: as before; drag: to where
+  you let go). Double-click the divider for 50 / 50.
+- The sidebar can be resized by dragging its edge (180–480 px). Dragging it
+  below 120 px hides it; a grip at the left edge, or Ctrl+\\, brings it back.
+- The grips of closed panes dim to 5 % after 3 seconds and light up on hover.
+- The sidebar width, whether it is shown, the split ratio and the view are
+  restored with the session.
+
+### Changed
+
+- The app icon no longer has the NAVAMA.xyz band, at any size or place
+  (window, top bar, About window, installed icons, README).
+- The search icon is gone from the top bar; Find and Replace are in the ☰ menu
+  and on Ctrl+F / Ctrl+H. Find opens the editor again if it was closed.
+- The repository and `shared-libs-rust` moved to github.com/navama-xyz.
+
 ## [0.1.0] - 2026-12-23
 
 The first version, built phase by phase from the requirements document

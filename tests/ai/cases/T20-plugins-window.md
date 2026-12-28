@@ -16,7 +16,7 @@ md-editor as it starts in the test environment (the MCP plugin installed).
 ## Expected
 
 - The ☰ menu has **Plugins…** below **Settings…**.
-- The Plugins window lists "MCP server", "Version 0.1.0 · by NAVAMA.xyz", its description and a **Remove** button; the footer shows the plugin folder with **Open folder** and **Install from file…** (design 20c).
+- The Plugins window lists "MCP server", "Version … · by NAVAMA.xyz" with the version `ai-test-env.sh up` installed, its description and a **Remove** button; the footer shows the plugin folder with **Open folder** and **Install from file…** (design 20c).
 - `get_state` shows `plugins_open` true.
 
 Afterwards: `run_command` `plugins.close`.

@@ -15,15 +15,16 @@
 #                         else md-editor on PATH). It must support --mcp (0.1.2 or later).
 #   MCP_PLUGIN_VERSION    the published plugin to install (default 0.1.1)
 #   MCP_PLUGIN            a local plugin .so to install instead of downloading one
-#   AI_TEST_DIR           where the environment goes (default $XDG_RUNTIME_DIR/md-editor-ai-test)
+#   AI_TEST_DIR           where the environment goes (default $XDG_RUNTIME_DIR/md-editor-ai-test-env)
 #   AI_TEST_DISPLAY       "virtual" (default: kwin_wayland --virtual) or "desktop" (your screen)
 set -eu
 cd "$(dirname "$0")/.."
 repo=$(pwd)
 
 plugin_version=${MCP_PLUGIN_VERSION:-0.1.1}
-dir=${AI_TEST_DIR:-${XDG_RUNTIME_DIR:-/tmp}/md-editor-ai-test}
+dir=${AI_TEST_DIR:-${XDG_RUNTIME_DIR:-/tmp}/md-editor-ai-test-env}
 socket=md-editor-ai-test
+socket_path=${XDG_RUNTIME_DIR:-/tmp}/$socket
 display=${AI_TEST_DISPLAY:-virtual}
 
 if [ -n "${MD_EDITOR:-}" ]; then
@@ -53,11 +54,60 @@ EOF
     echo "Reports go to: $repo/tests/ai/reports/"
 }
 
+# True while the KWin this script started is running.
+kwin_runs() {
+    [ -s "$dir/kwin.pid" ] && [ "$(cat "/proc/$(cat "$dir/kwin.pid")/comm" 2>/dev/null)" = kwin_wayland ]
+}
+
 down() {
-    if [ -f "$dir/kwin.pid" ]; then
+    if kwin_runs; then
         kill "$(cat "$dir/kwin.pid")" 2>/dev/null || true
+        tries=0
+        while kwin_runs; do
+            tries=$((tries + 1))
+            if [ "$tries" -gt 50 ]; then
+                echo "The virtual display (process $(cat "$dir/kwin.pid")) doesn't stop." >&2
+                exit 1
+            fi
+            sleep 0.1
+        done
     fi
     rm -rf "$dir"
+}
+
+# KWin gets its own D-Bus session and settings folders. On your session's bus it
+# would share your desktop's shortcut service, and stopping it would switch off
+# your desktop's shortcuts (Alt+Tab).
+start_display() {
+    for tool in kwin_wayland dbus-run-session flock; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            echo "$tool is needed for the virtual display (or set AI_TEST_DISPLAY=desktop)." >&2
+            exit 1
+        fi
+    done
+    # A Wayland server holds a lock on this file for as long as it runs.
+    if [ -e "$socket_path.lock" ] && ! flock -n "$socket_path.lock" true; then
+        echo "Another virtual display already uses $socket_path. Stop it first." >&2
+        exit 1
+    fi
+    echo "==> Starting a virtual display ($socket)"
+    mkdir -p "$dir/kwin/config" "$dir/kwin/state" "$dir/kwin/data" "$dir/kwin/cache"
+    XDG_CONFIG_HOME="$dir/kwin/config" XDG_STATE_HOME="$dir/kwin/state" \
+        XDG_DATA_HOME="$dir/kwin/data" XDG_CACHE_HOME="$dir/kwin/cache" \
+        nohup dbus-run-session -- sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$dir/kwin.pid" \
+        kwin_wayland --virtual --no-lockscreen --socket "$socket" --width 1400 --height 900 \
+        > "$dir/kwin.log" 2>&1 < /dev/null &
+    sleep 2
+    tries=0
+    while kwin_runs && [ ! -S "$socket_path" ] && [ "$tries" -lt 80 ]; do
+        tries=$((tries + 1))
+        sleep 0.1
+    done
+    if ! kwin_runs || [ ! -S "$socket_path" ]; then
+        echo "The virtual display didn't start. The end of $dir/kwin.log:" >&2
+        tail -n 10 "$dir/kwin.log" >&2
+        exit 1
+    fi
 }
 
 up() {
@@ -93,15 +143,7 @@ EOF
     fi
 
     if [ "$display" = virtual ]; then
-        if ! command -v kwin_wayland >/dev/null 2>&1; then
-            echo "kwin_wayland is needed for the virtual display (or set AI_TEST_DISPLAY=desktop)." >&2
-            exit 1
-        fi
-        echo "==> Starting a virtual display ($socket)"
-        nohup kwin_wayland --virtual --no-lockscreen --socket "$socket" --width 1400 --height 900 \
-            > "$dir/kwin.log" 2>&1 &
-        echo $! > "$dir/kwin.pid"
-        sleep 2
+        start_display
     fi
     echo "==> Ready. Give the agent this MCP server:"
     echo

@@ -87,20 +87,26 @@ pub fn replace_text(ctx: &egui::Context, doc: &mut Document, text: String, selec
     state.store(ctx, id);
 }
 
+/// Puts `sel` in the text box, and the focus if it asks for it. Returns the cursor.
+fn select(ctx: &egui::Context, doc: &Document, sel: Selection) -> usize {
+    let id = text_id(doc);
+    let chars = doc.text.chars().count();
+    let mut state = TextEditState::load(ctx, id).unwrap_or_default();
+    let range = CCursorRange::two(CCursor::new(sel.start.min(chars)), CCursor::new(sel.end.min(chars)));
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, id);
+    if sel.focus {
+        ctx.memory_mut(|m| m.request_focus(id));
+    }
+    sel.end.min(chars)
+}
+
 /// Draws the editor (see `EditorInput`).
 pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: EditorInput) -> EditorView {
     let full_rect = ui.max_rect();
     let text_id = text_id(doc);
     if let Some(sel) = input.select {
-        let chars = doc.text.chars().count();
-        let mut state = TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
-        let range = CCursorRange::two(CCursor::new(sel.start.min(chars)), CCursor::new(sel.end.min(chars)));
-        state.cursor.set_char_range(Some(range));
-        state.store(ui.ctx(), text_id);
-        if sel.focus {
-            ui.memory_mut(|m| m.request_focus(text_id));
-        }
-        *cursor_out = sel.end.min(chars);
+        *cursor_out = select(ui.ctx(), doc, sel);
     }
     let mut area = if input.wrap { egui::ScrollArea::vertical() } else { egui::ScrollArea::both() };
     area = area.id_salt(("editor_scroll", &doc.path)).auto_shrink(false);
@@ -203,6 +209,15 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
             })
             .inner
         });
+    // When the click that asked for the selection was outside the text box (on a
+    // toolbar button), drawing the text box drops its focus and collapses the
+    // selection, so both are put back. They show from the next frame.
+    if let Some(sel) = input.select.filter(|sel| sel.focus)
+        && !ui.memory(|m| m.has_focus(text_id))
+    {
+        *cursor_out = select(ui.ctx(), doc, sel);
+        ui.ctx().request_repaint();
+    }
     let (line_tops, content_end, selection, context_click) = output.inner;
     EditorView {
         scroll: PaneScroll {
@@ -440,6 +455,57 @@ mod tests {
         let now = (CCursorRange::two(CCursor::new(3), CCursor::new(3)), "new text".to_owned());
         let back = undoer.undo(&now).map(|(_, text)| text.clone());
         assert_eq!(back.as_deref(), Some("old text"));
+    }
+
+    /// A toolbar click lands outside the text box, which makes egui take focus
+    /// away from it in the same frame (issue #9).
+    #[test]
+    fn select_keeps_focus_after_a_click_elsewhere() {
+        let path = crate::document::tests::temp_dir().join("focus.md");
+        std::fs::write(&path, "make this bold").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let id = text_id(&doc);
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let outside = pos2(20.0, 20.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: outside,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut frame = |events: Vec<egui::Event>, select: Option<Selection>| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut view = None;
+            let mut output = ctx.run_ui(raw, |ui| {
+                let rect = ui.max_rect().with_min_y(100.0);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                    let input = EditorInput { select, wrap: true, font_size: 13.0, ..Default::default() };
+                    view = Some(show(ui, &mut doc, &mut 0, input));
+                });
+            });
+            output.textures_delta.clear();
+            (ctx.memory(|m| m.has_focus(id)), view.unwrap().selection)
+        };
+        let word = Some(Selection { start: 10, end: 14, focus: true });
+        frame(vec![], word);
+        assert_eq!(frame(vec![], None), (true, (10, 14)));
+
+        frame(vec![egui::Event::PointerMoved(outside), button(true)], None);
+        // The button acts when the mouse is released, in the frame egui counts as the click.
+        frame(vec![button(false)], word);
+        assert_eq!(frame(vec![], None), (true, (10, 14)));
+
+        // Also when something else (the find bar) had the focus.
+        ctx.memory_mut(|m| m.surrender_focus(id));
+        assert!(!frame(vec![], None).0);
+        frame(vec![button(true)], None);
+        frame(vec![button(false)], word);
+        assert_eq!(frame(vec![], None), (true, (10, 14)));
     }
 
     #[test]

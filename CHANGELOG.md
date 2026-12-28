@@ -4,10 +4,11 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.2] - 2026-12-28
 
 Phases 19 to 21, from the requirements document
-`docs/RD_v0.12_2026-12-24.docx` (a draft until the owner confirms it).
+`docs/RD_v0.12_2026-12-24.docx`. Works with the MCP plugin 0.1.0
+([md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases/tag/v0.1.0)).
 
 ### Added
 
@@ -39,9 +40,9 @@ Phases 19 to 21, from the requirements document
 
 ### Changed
 
-- The shared libraries are used at exact versions set in `Cargo.toml`
-  (md2docx 0.1.0, egui-plugin 0.1.0).
-
+- The shared libraries come from shared-libs-rust by their own version tags,
+  at exact versions set in `Cargo.toml`: md2docx 0.1.0 (`md2docx-v0.1.0`) and
+  egui-plugin 0.1.0 (`egui-plugin-v0.1.0`).
 - The divider between the editor and the preview no longer drags: it is a
   fixed separator and Split is always 50 / 50. The editor and the preview are
   closed and reopened only with the Split | Editor | Preview switch or

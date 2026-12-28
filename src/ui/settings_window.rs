@@ -10,6 +10,7 @@ use crate::app::MdEditorApp;
 use crate::session;
 use crate::settings::{EDITOR_SIZES, PREVIEW_SIZES, Settings};
 use crate::theme::*;
+use crate::ui::path_line;
 
 const WIDTH: f32 = 480.0;
 const PAD: f32 = 20.0;
@@ -96,9 +97,9 @@ pub fn show(ctx: &egui::Context, app: &mut MdEditorApp) {
             let (r, _) = ui.allocate_exact_size(vec2(WIDTH, 56.0), Sense::hover());
             let painter = ui.painter();
             painter.text(pos2(r.left() + PAD, r.center().y - 8.0), Align2::LEFT_CENTER, "Saved automatically to", ui_font(11.0), TEXT_MUTED);
-            painter.text(pos2(r.left() + PAD, r.center().y + 8.0), Align2::LEFT_CENTER, &path, ui_font(11.0), TEXT_DIM);
             let reset = text_button(ui, r.right() - PAD, r.center().y, "Reset to defaults");
             let open = text_button(ui, reset.0.left() - 8.0, r.center().y, "Open file");
+            path_line(ui, pos2(r.left() + PAD, r.center().y + 8.0), open.0.left() - 12.0, &path);
             if reset.1 {
                 action = Some(Action::Reset);
             }

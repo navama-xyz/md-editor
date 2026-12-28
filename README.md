@@ -1,10 +1,14 @@
 <p align="center">
-  <img src="design/icon/readme-header.png" width="464" alt="md-editor by NAVAMA.xyz">
+  <img src="design/icon/md-editor-256.png" width="112" alt="md-editor icon">
 </p>
 
 <h1 align="center">md-editor</h1>
 
-<p align="center">A lightweight Markdown editor for Linux, written in Rust.</p>
+<p align="center">A lightweight Markdown editor for Linux, written in Rust by</p>
+
+<p align="center">
+  <img src="design/icon/navama-xyz-lockup-readme.svg" width="260" alt="NAVAMA.xyz">
+</p>
 
 ![Editor and live preview, scrolled in sync](docs/screenshot.png)
 

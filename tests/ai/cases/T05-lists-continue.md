@@ -12,8 +12,9 @@ area: editing
 
 1. `type_text` `- first`, then `press_key` `Enter`.
 2. `type_text` `second`, then `press_key` `Enter`.
-3. `press_key` `Enter` again (on the empty item).
-4. `type_text` `after the list`.
+3. `press_key` `Enter` again (on the empty item): its `- ` goes away.
+4. `press_key` `Enter` once more, for a blank line, so the next text isn't part of the last item.
+5. `type_text` `after the list`.
 
 ## Expected
 

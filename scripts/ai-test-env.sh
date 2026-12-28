@@ -77,7 +77,8 @@ down() {
 
 # KWin gets its own D-Bus session and settings folders. On your session's bus it
 # would share your desktop's shortcut service, and stopping it would switch off
-# your desktop's shortcuts (Alt+Tab).
+# your desktop's shortcuts (Alt+Tab). The bus has no service folders, so KWin
+# can't start desktop helpers (portals, wallet) that would outlive it.
 start_display() {
     for tool in kwin_wayland dbus-run-session flock; do
         if ! command -v "$tool" >/dev/null 2>&1; then
@@ -92,9 +93,23 @@ start_display() {
     fi
     echo "==> Starting a virtual display ($socket)"
     mkdir -p "$dir/kwin/config" "$dir/kwin/state" "$dir/kwin/data" "$dir/kwin/cache"
+    cat > "$dir/kwin/bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
     XDG_CONFIG_HOME="$dir/kwin/config" XDG_STATE_HOME="$dir/kwin/state" \
         XDG_DATA_HOME="$dir/kwin/data" XDG_CACHE_HOME="$dir/kwin/cache" \
-        nohup dbus-run-session -- sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$dir/kwin.pid" \
+        nohup dbus-run-session --config-file="$dir/kwin/bus.conf" -- sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$dir/kwin.pid" \
         kwin_wayland --virtual --no-lockscreen --socket "$socket" --width 1400 --height 900 \
         > "$dir/kwin.log" 2>&1 < /dev/null &
     sleep 2

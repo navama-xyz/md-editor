@@ -960,6 +960,12 @@ impl MdEditorApp {
             }
             Action::Replace => {
                 let Some(range) = self.find.current_range() else {
+                    // None is current, e.g. after undoing Replace all: go to the
+                    // next one, so it shows what the next press replaces.
+                    let from = byte_index(&self.docs[i].text, self.selection.1);
+                    self.find.select_from(from);
+                    self.show_current_match();
+                    self.focus_editor_after_click(self.selection.0, ctx);
                     return;
                 };
                 let Some(Ok(search)) = find::Search::new(&self.find.query, self.find.options) else {
@@ -975,11 +981,7 @@ impl MdEditorApp {
                 self.find.refresh(&self.docs[i]);
                 self.find.select_from(after);
                 self.show_current_match();
-                // Clicked, not Enter in the replacement box: that keeps its focus.
-                if ctx.memory(|m| m.focused().is_none()) {
-                    let sel = self.set_selection.unwrap_or(Selection { start: cursor, end: cursor, focus: true });
-                    self.set_selection = Some(Selection { focus: true, ..sel });
-                }
+                self.focus_editor_after_click(cursor, ctx);
                 return;
             }
             Action::ReplaceAll => {
@@ -1002,6 +1004,18 @@ impl MdEditorApp {
             Action::Close => unreachable!(),
         }
         self.show_current_match();
+    }
+
+    /// After a click on Replace the editor gets the focus, so Ctrl+Z works at
+    /// once: on the match about to be selected, or else at `cursor`. Enter in
+    /// the replacement box keeps the focus there.
+    fn focus_editor_after_click(&mut self, cursor: usize, ctx: &egui::Context) {
+        // The editor itself may still have it here, and lose it to the click when drawn.
+        let editor = self.active_doc().map(editor::text_id);
+        if ctx.memory(|m| m.focused().is_none_or(|id| Some(id) == editor)) {
+            let sel = self.set_selection.unwrap_or(Selection { start: cursor, end: cursor, focus: true });
+            self.set_selection = Some(Selection { focus: true, ..sel });
+        }
     }
 
     /// Selects the current match in the editor (keeping focus in the find bar)

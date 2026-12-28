@@ -26,6 +26,8 @@ All notable changes to md-editor are listed here. The format follows
 - Ctrl+Z right after a click on Replace or Replace all undoes it; before, it did
   nothing. Undo also no longer counts moving the caret as a step, so one Ctrl+Z
   is enough after a click in the text.
+- Replace goes to the next match when none is current, as after undoing Replace
+  all; before, it did nothing.
 - "Exported to …", "Replaced … matches" and "Saved pasted image as …" leave the
   status bar after 10 seconds, and the save state shows again. Errors stay.
 - `scripts/ai-test-env.sh`: the virtual display starts with the default

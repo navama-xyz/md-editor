@@ -114,7 +114,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
     if let Some(offset) = scroll_to {
         area = area.vertical_scroll_offset(offset);
     }
-    let output = area.show(ui, |ui| {
+    let output = area.show_viewport(ui, |ui, viewport| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let font_size = input.font_size;
@@ -135,6 +135,8 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                     // The padding goes on the frame: egui ignores `.margin()` with a custom frame.
                     .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 16, top: MARGIN_Y, bottom: MARGIN_Y }))
                     .desired_width(f32::INFINITY)
+                    // Fills the pane, so a click below a short text reaches it.
+                    .min_size(egui::vec2(0.0, viewport.height()))
                     .lock_focus(true)
                     .layouter(&mut layouter)
                     .show(ui);
@@ -164,8 +166,9 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                     let offset = output.galley_pos.to_vec2();
                     wavy_line(ui.painter(), a.min.x + offset.x, right + offset.x, a.max.y + offset.y - 2.0);
                 }
+                let text_bottom = output.galley_pos.y + output.galley.size().y;
                 let context_click = if output.response.response.secondary_clicked() {
-                    output.response.response.interact_pointer_pos().map(|p| {
+                    output.response.response.interact_pointer_pos().filter(|p| p.y <= text_bottom).map(|p| {
                         let c = output.galley.cursor_from_pos(p - output.galley_pos);
                         (c.index.0, p)
                     })
@@ -506,6 +509,58 @@ mod tests {
         frame(vec![button(true)], None);
         frame(vec![button(false)], word);
         assert_eq!(frame(vec![], None), (true, (10, 14)));
+    }
+
+    /// The empty space below a short text belongs to the text box (issue #10).
+    #[test]
+    fn a_click_below_the_text_puts_the_caret_at_its_end() {
+        for wrap in [true, false] {
+            let path = crate::document::tests::temp_dir().join("short.md");
+            std::fs::write(&path, "one\ntwo").unwrap();
+            let mut doc = Document::open(&path).unwrap();
+            let id = text_id(&doc);
+            let ctx = egui::Context::default();
+            crate::theme::apply(&ctx);
+            let below = pos2(400.0, 500.0);
+            let press = |button, pressed| egui::Event::PointerButton {
+                pos: below,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            // A second between frames, so two clicks aren't a double-click.
+            let mut time = 0.0;
+            let mut frame = |events: Vec<egui::Event>| {
+                time += 1.0;
+                let raw = egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(800.0, 600.0))),
+                    events,
+                    ..Default::default()
+                };
+                let mut view = None;
+                let mut output = ctx.run_ui(raw, |ui| {
+                    let input = EditorInput { wrap, font_size: 13.0, ..Default::default() };
+                    view = Some(show(ui, &mut doc, &mut 0, input));
+                });
+                output.textures_delta.clear();
+                view.unwrap()
+            };
+            frame(vec![]);
+            let view = frame(vec![egui::Event::PointerMoved(below)]);
+            assert_eq!(view.line_tops[0], f32::from(MARGIN_Y), "the text stays at the top");
+            assert!(view.scroll.max_offset <= 0.0, "a short text doesn't scroll");
+
+            // A right-click there isn't on a word.
+            frame(vec![press(egui::PointerButton::Secondary, true)]);
+            assert!(frame(vec![press(egui::PointerButton::Secondary, false)]).context_click.is_none());
+
+            frame(vec![press(egui::PointerButton::Primary, true)]);
+            frame(vec![press(egui::PointerButton::Primary, false)]);
+            assert!(ctx.memory(|m| m.has_focus(id)));
+            frame(vec![egui::Event::Text("!".to_owned())]);
+            assert_eq!(doc.text, "one\ntwo!");
+        }
     }
 
     #[test]

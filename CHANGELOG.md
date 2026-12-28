@@ -10,6 +10,8 @@ All notable changes to md-editor are listed here. The format follows
 
 - The toolbar's formatting buttons keep the selection and the keyboard focus in
   the editor, so you can type or press Ctrl+Z right after a click.
+- Clicking the empty space below the text puts the caret at the end of the
+  text; before, the click did nothing.
 - `scripts/ai-test-env.sh`: the virtual display starts with the default
   settings, and the script stops with an error if it doesn't start. It runs in
   a D-Bus session of its own, so stopping it no longer switches off the

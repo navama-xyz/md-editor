@@ -13,7 +13,7 @@
 # Settings (environment variables):
 #   MD_EDITOR             md-editor to test (default: this repo's target/release/md-editor,
 #                         else md-editor on PATH). It must support --mcp (0.1.2 or later).
-#   MCP_PLUGIN_VERSION    the published plugin to install (default 0.1.0)
+#   MCP_PLUGIN_VERSION    the published plugin to install (default 0.1.1)
 #   MCP_PLUGIN            a local plugin .so to install instead of downloading one
 #   AI_TEST_DIR           where the environment goes (default $XDG_RUNTIME_DIR/md-editor-ai-test)
 #   AI_TEST_DISPLAY       "virtual" (default: kwin_wayland --virtual) or "desktop" (your screen)
@@ -21,7 +21,7 @@ set -eu
 cd "$(dirname "$0")/.."
 repo=$(pwd)
 
-plugin_version=${MCP_PLUGIN_VERSION:-0.1.0}
+plugin_version=${MCP_PLUGIN_VERSION:-0.1.1}
 dir=${AI_TEST_DIR:-${XDG_RUNTIME_DIR:-/tmp}/md-editor-ai-test}
 socket=md-editor-ai-test
 display=${AI_TEST_DISPLAY:-virtual}

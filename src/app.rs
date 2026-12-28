@@ -78,6 +78,8 @@ const JUMP_MARGIN: f32 = 12.0;
 
 /// How long the session must stay unchanged before it is written.
 const SESSION_DELAY: Duration = Duration::from_secs(2);
+/// How long the status bar shows that something was done, e.g. an export.
+const PASSING_NOTICE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy)]
 pub enum PendingChoice {
@@ -98,6 +100,8 @@ pub struct MdEditorApp {
     pub cursor: usize,
     /// Last error or warning, shown in the status bar.
     pub notice: Option<String>,
+    /// The notice that goes away by itself, and when (see `tell`).
+    passing_notice: Option<(String, Instant)>,
     pub pending: Option<Pending>,
     pub preview: PreviewState,
     pub scroll_sync: ScrollSync,
@@ -196,6 +200,7 @@ impl MdEditorApp {
             sidebar_tab: if session.outline { SidebarTab::Outline } else { SidebarTab::Files },
             cursor: 0,
             notice,
+            passing_notice: None,
             pending: None,
             preview: PreviewState::default(),
             scroll_sync: ScrollSync::default(),
@@ -626,10 +631,33 @@ impl MdEditorApp {
             self.notice = Some("The file to export is no longer open".into());
             return;
         };
-        self.notice = Some(match crate::export::export(doc, page, &out, &self.preview.remote, ctx) {
-            Ok(()) => format!("Exported to {}", session::tilde(&out)),
-            Err(e) => format!("Can't export: {e}"),
-        });
+        match crate::export::export(doc, page, &out, &self.preview.remote, ctx) {
+            Ok(()) => self.tell(format!("Exported to {}", session::tilde(&out))),
+            Err(e) => self.notice = Some(format!("Can't export: {e}")),
+        }
+    }
+
+    /// Shows `text` in the status bar for a while: something was done.
+    /// Errors and warnings go in `notice` directly, and stay.
+    fn tell(&mut self, text: String) {
+        self.passing_notice = Some((text.clone(), Instant::now() + PASSING_NOTICE));
+        self.notice = Some(text);
+    }
+
+    /// Takes a passing notice away when its time is over, unless another one
+    /// has replaced it.
+    fn clear_passing_notice(&mut self, ctx: &egui::Context, now: Instant) {
+        let Some((text, until)) = &self.passing_notice else {
+            return;
+        };
+        if self.notice.as_ref() != Some(text) {
+            self.passing_notice = None;
+        } else if now >= *until {
+            self.notice = None;
+            self.passing_notice = None;
+        } else {
+            ctx.request_repaint_after(*until - now);
+        }
     }
 
     pub fn open_settings(&mut self) {
@@ -787,6 +815,13 @@ impl MdEditorApp {
         }
         let ctrl = Modifiers::COMMAND;
         let ctrl_shift = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+        // The text box undoes by itself, and reads the key as typed on the layout.
+        let is_undo = |e: &egui::Event| {
+            matches!(e, egui::Event::Key { key: Key::Z, pressed: true, modifiers: m, .. } if m.matches_exact(ctrl))
+        };
+        if ctx.input(|i| i.events.iter().any(is_undo)) && !editor::skip_caret_undo(ctx, doc) {
+            ctx.input_mut(|i| i.events.retain(|e| !is_undo(e)));
+        }
         let mut shortcuts = vec![
             (ctrl, Key::B, Format::Bold),
             (ctrl, Key::I, Format::Italic),
@@ -848,7 +883,7 @@ impl MdEditorApp {
                 let (start, end) = self.editor_selection(ctx, doc);
                 let edit = editing::insert(&doc.text, start, end, &format!("![]({relative})"));
                 self.apply_edit(edit, ctx);
-                self.notice = Some(format!("Saved pasted image as {relative}"));
+                self.tell(format!("Saved pasted image as {relative}"));
             }
             Err(e) => self.notice = Some(format!("Can't save the pasted image: {e}")),
         }
@@ -939,6 +974,13 @@ impl MdEditorApp {
                 editor::replace_text(ctx, doc, text, (cursor, cursor));
                 self.find.refresh(&self.docs[i]);
                 self.find.select_from(after);
+                self.show_current_match();
+                // Clicked, not Enter in the replacement box: that keeps its focus.
+                if ctx.memory(|m| m.focused().is_none()) {
+                    let sel = self.set_selection.unwrap_or(Selection { start: cursor, end: cursor, focus: true });
+                    self.set_selection = Some(Selection { focus: true, ..sel });
+                }
+                return;
             }
             Action::ReplaceAll => {
                 let Some(Ok(search)) = find::Search::new(&self.find.query, self.find.options) else {
@@ -949,7 +991,9 @@ impl MdEditorApp {
                 if count > 0 {
                     let cursor = self.selection.0.min(text.chars().count());
                     editor::replace_text(ctx, doc, text, (cursor, cursor));
-                    self.notice = Some(format!("Replaced {count} {}", if count == 1 { "match" } else { "matches" }));
+                    // So Ctrl+Z works right after the click.
+                    self.set_selection = Some(Selection { start: cursor, end: cursor, focus: true });
+                    self.tell(format!("Replaced {count} {}", if count == 1 { "match" } else { "matches" }));
                 }
                 self.find.refresh(&self.docs[i]);
                 self.find.current = None;
@@ -1217,6 +1261,7 @@ impl eframe::App for MdEditorApp {
             None => {}
         }
         self.handle_disk_changes();
+        self.clear_passing_notice(&ctx, Instant::now());
         self.update_speller(&ctx);
         self.handle_input(&ctx);
 

@@ -59,6 +59,18 @@ fn handle_area(ctx: &Context, id: Id, rect: Rect, paint: impl FnOnce(&egui::Pain
         .inner
 }
 
+/// Starts a drag of the edge at `edge`, in the frame egui reports it. That is
+/// only once the pointer has moved a few points, so the edge is picked up where
+/// the button was pressed, not where the pointer is by then.
+fn start_drag(ctx: &Context, layout: &mut Layout, drag: Drag, edge: f32) {
+    let (pressed, now) = ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos()));
+    let Some(now) = now else {
+        return;
+    };
+    layout.start_drag(drag, pressed.unwrap_or(now).x, edge);
+    layout.drag_to(now.x);
+}
+
 /// The sidebar's right edge while it is shown (FR-31): yellow on hover and
 /// while dragged; dragging it resizes the sidebar.
 pub fn sidebar_edge(ctx: &Context, layout: &mut Layout, right: f32, y: egui::Rangef) {
@@ -70,10 +82,8 @@ pub fn sidebar_edge(ctx: &Context, layout: &mut Layout, right: f32, y: egui::Ran
             painter.rect_filled(line, 0, ACCENT);
         }
     });
-    if response.drag_started()
-        && let Some(pos) = response.interact_pointer_pos()
-    {
-        layout.start_drag(Drag::Resize, pos.x, right);
+    if response.drag_started() {
+        start_drag(ctx, layout, Drag::Resize, right);
     }
 }
 
@@ -100,14 +110,76 @@ pub fn edge_line(ctx: &Context, layout: &mut Layout, left: f32, y: egui::Rangef)
         ctx.request_repaint_after_secs(wait as f32);
     }
     if response.drag_started() {
-        if let Some(pos) = response.interact_pointer_pos() {
-            layout.start_drag(Drag::Open, pos.x, left);
-        }
+        start_drag(ctx, layout, Drag::Open, left);
     } else if response.clicked() {
         layout.show_sidebar();
     }
     if response.hovered() {
         // At the pointer: the line is as tall as the window.
         response.on_hover_text_at_pointer("Click or drag to open the sidebar   Ctrl+\\");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::Saved;
+    use eframe::egui::{Event, Modifiers, PointerButton, RawInput, pos2, vec2};
+
+    /// Drags the sidebar's edge (or, when it is hidden, its line) from `from`
+    /// to `to` in steps of `step` points. Returns the width while still
+    /// dragging and the width it is let go at.
+    fn drag(shown: bool, from: f32, to: f32, step: f32) -> (Option<f32>, f32) {
+        let ctx = Context::default();
+        let mut layout = Layout::new(Saved { sidebar_width: 300.0, sidebar_shown: shown, ..Default::default() });
+        let mut frame = |events: Vec<Event>| {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                let ctx = ui.ctx().clone();
+                update_drag(&ctx, &mut layout);
+                let y = egui::Rangef::new(0.0, 600.0);
+                if shown {
+                    let right = layout.sidebar_drag_width(0.0).unwrap_or(layout.saved.sidebar_width);
+                    sidebar_edge(&ctx, &mut layout, right, y);
+                } else {
+                    edge_line(&ctx, &mut layout, 0.0, y);
+                }
+            });
+            output.textures_delta.clear();
+            (layout.sidebar_drag_width(0.0), layout.saved.sidebar_width)
+        };
+        let at = |x: f32| pos2(x, 300.0);
+        let button = |x, pressed| Event::PointerButton {
+            pos: at(x),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![]);
+        frame(vec![Event::PointerMoved(at(from))]);
+        frame(vec![button(from, true)]);
+        let mut x = from;
+        while x != to {
+            x = if to > x { (x + step).min(to) } else { (x - step).max(to) };
+            frame(vec![Event::PointerMoved(at(x))]);
+        }
+        let dragging = frame(vec![]).0;
+        (dragging, frame(vec![button(to, false)]).1)
+    }
+
+    /// The distance moved before egui calls it a drag counts too (issue #11).
+    #[test]
+    fn the_edge_follows_the_pointer_from_where_it_was_pressed() {
+        for step in [1.0, 5.0, 12.0, 100.0] {
+            assert_eq!(drag(true, 300.0, 400.0, step), (Some(400.0), 400.0), "wider, {step} points a step");
+            assert_eq!(drag(true, 300.0, 260.0, step), (Some(260.0), 260.0), "narrower, {step} points a step");
+            // Picked up 2 points beside the edge: it keeps that distance.
+            assert_eq!(drag(true, 302.0, 402.0, step), (Some(400.0), 400.0), "beside it, {step} points a step");
+            assert_eq!(drag(false, 1.0, 351.0, step), (Some(350.0), 350.0), "opening, {step} points a step");
+        }
     }
 }

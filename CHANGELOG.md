@@ -4,6 +4,13 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The toolbar's formatting buttons keep the selection and the keyboard focus in
+  the editor, so you can type or press Ctrl+Z right after a click.
+
 ## [0.1.2] - 2026-12-28
 
 Phases 19 to 21, from the requirements document

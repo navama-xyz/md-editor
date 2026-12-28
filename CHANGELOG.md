@@ -21,6 +21,8 @@ All notable changes to md-editor are listed here. The format follows
 - A long path in the footer of the Settings window no longer runs over the
   buttons. There and in the Plugins window it ends in "…", and the full path
   shows on hover.
+- Pictures shown in the preview are released from memory when another file is
+  opened; before, each one stayed in memory until md-editor was closed.
 - With the find bar open, a change that cut off a match at the end of the text
   (Backspace, undo, redo) froze the app and used up all memory.
 - Ctrl+Z right after a click on Replace or Replace all undoes it; before, it did

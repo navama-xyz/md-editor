@@ -14,6 +14,9 @@ All notable changes to md-editor are listed here. The format follows
   text; before, the click did nothing.
 - The sidebar's edge stays under the pointer while it is dragged; it lagged
   behind by 7 points or more, so the sidebar got the wrong width.
+- A long path in the footer of the Settings window no longer runs over the
+  buttons. There and in the Plugins window it ends in "…", and the full path
+  shows on hover.
 - `scripts/ai-test-env.sh`: the virtual display starts with the default
   settings, and the script stops with an error if it doesn't start. It runs in
   a D-Bus session of its own, so stopping it no longer switches off the

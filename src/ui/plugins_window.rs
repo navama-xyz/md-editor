@@ -12,6 +12,7 @@ use crate::app::MdEditorApp;
 use crate::plugins::{self, Installed};
 use crate::session;
 use crate::theme::*;
+use crate::ui::path_line;
 
 const WIDTH: f32 = 480.0;
 const DIALOG_WIDTH: f32 = 440.0;
@@ -121,9 +122,8 @@ pub fn show(ctx: &egui::Context, app: &mut MdEditorApp) {
                 action = Some(Action::OpenFolder);
             }
             // The folder gives way to the buttons when it is long.
-            let clip = ui.painter().with_clip_rect(r.with_max_x(open.left() - 12.0));
-            clip.text(pos2(r.left() + PAD, r.center().y - 8.0), Align2::LEFT_CENTER, "Installed in", ui_font(11.0), TEXT_MUTED);
-            clip.text(pos2(r.left() + PAD, r.center().y + 8.0), Align2::LEFT_CENTER, &folder, ui_font(11.0), TEXT_DIM);
+            ui.painter().text(pos2(r.left() + PAD, r.center().y - 8.0), Align2::LEFT_CENTER, "Installed in", ui_font(11.0), TEXT_MUTED);
+            path_line(ui, pos2(r.left() + PAD, r.center().y + 8.0), open.left() - 12.0, &folder);
         });
     if modal.should_close() && window.confirm.is_none() {
         action = Some(Action::Close);

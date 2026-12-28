@@ -39,6 +39,8 @@ You are testing md-editor, a Markdown editor, through its MCP server.
 2. Connect to the `md-editor-test` MCP server. Call `get_state` and
    `get_layout` first: the window is 1280 × 800 points, and coordinates are
    in points. `list_commands` lists what `run_command` takes.
+   Skip cases with `run: on request` in the header unless you were asked for
+   them: they take hours. List them in the report as "not run".
 3. Run each case on its own, in order:
    - Do its Setup, then its Steps, as a user would where a step says so
      (click, drag, type, press keys) and with `run_command` where it names

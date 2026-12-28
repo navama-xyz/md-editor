@@ -108,6 +108,9 @@ environment (sample notes, the MCP plugin, a virtual display) and prints the
 MCP server to give the agent; [`tests/ai/RUNNER.md`](tests/ai/RUNNER.md) is
 what the agent follows and how it reports.
 
+`scripts/ai-soak-test.py` (test T31) uses every function for 6 hours and
+checks that md-editor's memory doesn't keep growing.
+
 ## Build
 
 The `.rpm`, with Podman or Docker only (it uses ready-made build containers):

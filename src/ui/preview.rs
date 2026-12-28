@@ -3,6 +3,7 @@
 //! Only items near the visible area are laid out; the rest take their height
 //! from the last time they were drawn (or an estimate), so long files stay fast.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -37,6 +38,9 @@ pub struct PreviewState {
     /// Anchor to scroll to on the next frame (heading slug or footnote id).
     pub scroll_to: Option<String>,
     pub remote: RemoteImages,
+    /// The images loaded for the open file, by URI. egui keeps a loaded image
+    /// until it is told to forget it.
+    images: HashSet<String>,
     /// Body text size from the settings; the scale the heights were measured at.
     pub text_size: f32,
     scale: f32,
@@ -52,6 +56,7 @@ impl Default for PreviewState {
             waiting: None,
             scroll_to: None,
             remote: RemoteImages::default(),
+            images: HashSet::new(),
             text_size: BODY_SIZE,
             scale: 1.0,
         }
@@ -107,6 +112,11 @@ impl PreviewState {
             }
         }
         self.waiting = None;
+        if !same_file {
+            for uri in self.images.drain() {
+                ctx.forget_image(&uri);
+            }
+        }
 
         let new = markdown::parse(&doc.text);
         let mut heights = vec![None; new.item_count()];
@@ -226,6 +236,7 @@ struct LaidRow {
 struct Ctx<'a> {
     doc_path: &'a Path,
     remote: &'a RemoteImages,
+    images: &'a mut HashSet<String>,
     clicked: &'a mut Option<String>,
 }
 
@@ -292,7 +303,12 @@ pub fn show(
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = ITEM_GAP;
 
-                let mut ctx = Ctx { doc_path: &document.path, remote: &state.remote, clicked: &mut clicked };
+                let mut ctx = Ctx {
+                    doc_path: &document.path,
+                    remote: &state.remote,
+                    images: &mut state.images,
+                    clicked: &mut clicked,
+                };
                 for (i, height) in state.heights.iter_mut().enumerate() {
                     let entry = item(&doc, i);
                     let y = ui.cursor().top() - content_top;
@@ -703,7 +719,7 @@ fn rule(ui: &mut Ui) {
     ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, BORDER));
 }
 
-fn image(ui: &mut Ui, ctx: &Ctx, url: &str, alt: &str) {
+fn image(ui: &mut Ui, ctx: &mut Ctx, url: &str, alt: &str) {
     let label = if alt.is_empty() { url } else { alt };
     let path = if remote::is_remote(url) {
         match ctx.remote.get(url, ui.ctx()) {
@@ -740,6 +756,9 @@ fn image(ui: &mut Ui, ctx: &Ctx, url: &str, alt: &str) {
         return;
     }
     let uri = format!("file://{}", path.display());
+    if !ctx.images.contains(&uri) {
+        ctx.images.insert(uri.clone());
+    }
     let width = ui.available_width();
     let img = egui::Image::new(uri).fit_to_original_size(1.0).max_width(width).corner_radius(6);
     match img.load_for_size(ui.ctx(), vec2(width, f32::INFINITY)) {
@@ -798,6 +817,52 @@ fn footnote(ui: &mut Ui, ctx: &mut Ctx, f: &Footnote) {
 #[cfg(test)]
 mod tests {
     use eframe::egui;
+
+    use super::{PreviewState, show};
+    use crate::document::{Document, tests::temp_dir};
+
+    /// Opening file after file must not pile up their images (issue #32), but
+    /// the open file's images stay loaded, also when it is edited.
+    #[test]
+    fn images_are_released_when_another_file_opens() {
+        let dir = temp_dir();
+        let open = |name: &str, size: u32| {
+            image::RgbaImage::new(size, size).save(dir.join(format!("{name}.png"))).unwrap();
+            let path = dir.join(format!("{name}.md"));
+            std::fs::write(&path, format!("![]({name}.png)")).unwrap();
+            Document::open(&path).unwrap()
+        };
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        egui_extras::install_image_loaders(&ctx);
+        let mut state = PreviewState::default();
+        let loaded = || -> usize { ctx.loaders().image.lock().iter().map(|l| l.byte_size()).sum() };
+        // Draws until `bytes` of decoded images are loaded, for at most 5 s.
+        let mut draw = |doc: &Document, bytes: usize| {
+            for _ in 0..500 {
+                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+                let raw = egui::RawInput { screen_rect: Some(rect), ..Default::default() };
+                let mut output = ctx.run_ui(raw, |ui| {
+                    show(ui, rect, &mut state, doc, None);
+                });
+                // No GPU here: drop the texture uploads on purpose.
+                output.textures_delta.clear();
+                if loaded() == bytes {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            loaded()
+        };
+        let mut first = open("first", 40);
+        assert_eq!(draw(&first, 40 * 40 * 4), 40 * 40 * 4);
+        first.text.push_str("\n\nedited");
+        first.edited();
+        assert_eq!(draw(&first, 40 * 40 * 4), 40 * 40 * 4);
+        assert_eq!(draw(&open("second", 30), 30 * 30 * 4), 30 * 30 * 4);
+        // And back again: it is loaded anew.
+        assert_eq!(draw(&first, 40 * 40 * 4), 40 * 40 * 4);
+    }
 
     /// Loads a PNG through the same `file://` loaders the preview uses, headless.
     #[test]

@@ -87,6 +87,32 @@ pub fn replace_text(ctx: &egui::Context, doc: &mut Document, text: String, selec
     state.store(ctx, id);
 }
 
+/// Before Ctrl+Z reaches the text box: egui counts caret moves as undo steps of
+/// their own, so this steps back over them and the undo changes the text.
+/// Returns false when only caret moves are left to undo.
+pub fn skip_caret_undo(ctx: &egui::Context, doc: &Document) -> bool {
+    let id = text_id(doc);
+    let Some(mut state) = TextEditState::load(ctx, id) else {
+        return false;
+    };
+    let mut undoer = state.undoer();
+    let mut now = (state.cursor.char_range().unwrap_or_default(), doc.text.clone());
+    loop {
+        // Tried on a copy: the text box itself does the step that changes the text.
+        let mut next = undoer.clone();
+        match next.undo(&now) {
+            None => return false,
+            Some((_, text)) if *text != doc.text => break,
+            Some(caret_move) => now = caret_move.clone(),
+        }
+        undoer = next;
+    }
+    state.set_undoer(undoer);
+    state.cursor.set_char_range(Some(now.0));
+    state.store(ctx, id);
+    true
+}
+
 /// Puts `sel` in the text box, and the focus if it asks for it. Returns the cursor.
 fn select(ctx: &egui::Context, doc: &Document, sel: Selection) -> usize {
     let id = text_id(doc);
@@ -287,15 +313,16 @@ fn mark_matches(job: &mut LayoutJob, matches: &[Range<usize>], current: Option<u
         let (mut start, end) = (section.byte_range.start.0, section.byte_range.end.0);
         let mut first = true;
         while start < end {
-            while m < matches.len() && matches[m].end <= start {
+            // One that no longer fits the text would never let `start` move on.
+            while m < matches.len() && (matches[m].end <= start || !fits(&job.text, &matches[m])) {
                 m += 1;
             }
             let (piece_end, background) = match matches.get(m) {
-                Some(r) if r.start <= start && fits(&job.text, r) => {
+                Some(r) if r.start <= start => {
                     let bg = if current == Some(m) { CURRENT_BG } else { MATCH_BG };
                     (r.end.min(end), Some(bg))
                 }
-                Some(r) if r.start < end && job.text.is_char_boundary(r.start) => (r.start, None),
+                Some(r) if r.start < end => (r.start, None),
                 _ => (end, None),
             };
             let mut piece = section.clone();
@@ -444,6 +471,19 @@ mod tests {
         );
     }
 
+    /// Matches are a frame old while the text changes. One that ran past the new
+    /// end of the text used to loop forever, filling the memory.
+    #[test]
+    fn matches_past_the_end_of_the_text_are_skipped() {
+        let text = "a cat, a ca";
+        let mut job = highlight(text, 13.0);
+        mark_matches(&mut job, &[2..5, 9..12, 20..23], Some(1));
+        let pieces: Vec<&str> =
+            job.sections.iter().map(|s| &text[s.byte_range.start.0..s.byte_range.end.0]).collect();
+        assert_eq!(pieces, ["a ", "cat", ", a ca"]);
+        assert_eq!(job.sections[2].format.background, Color32::TRANSPARENT);
+    }
+
     #[test]
     fn replace_text_is_one_undo_step() {
         let path = crate::document::tests::temp_dir().join("a.md");
@@ -509,6 +549,52 @@ mod tests {
         frame(vec![button(true)], None);
         frame(vec![button(false)], word);
         assert_eq!(frame(vec![], None), (true, (10, 14)));
+    }
+
+    /// Clicking into the text after an edit doesn't cost an extra Ctrl+Z (issue #23).
+    #[test]
+    fn undo_skips_caret_moves() {
+        let path = crate::document::tests::temp_dir().join("undo.md");
+        std::fs::write(&path, "one 1").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut time = 0.0;
+        let mut frame = |doc: &mut Document, events: Vec<egui::Event>, caret: Option<usize>| {
+            time += 2.0;
+            let raw = egui::RawInput { time: Some(time), events, ..Default::default() };
+            let select = caret.map(|c| Selection { start: c, end: c, focus: true });
+            let mut output = ctx.run_ui(raw, |ui| {
+                show(ui, doc, &mut 0, EditorInput { select, wrap: true, font_size: 13.0, ..Default::default() });
+            });
+            output.textures_delta.clear();
+        };
+        let key = |modifiers| egui::Event::Key {
+            key: egui::Key::Z,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let (undo, redo) = (key(egui::Modifiers::COMMAND), key(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT)));
+        frame(&mut doc, vec![], Some(0));
+        frame(&mut doc, vec![], None);
+        replace_text(&ctx, &mut doc, "one N".into(), (0, 0));
+        // The caret moves a few times, and rests long enough for egui to note it.
+        for caret in [1, 3, 5] {
+            frame(&mut doc, vec![], Some(caret));
+            frame(&mut doc, vec![], None);
+            frame(&mut doc, vec![], None);
+        }
+        assert!(skip_caret_undo(&ctx, &doc));
+        frame(&mut doc, vec![undo], None);
+        assert_eq!(doc.text, "one 1", "one Ctrl+Z is enough");
+        frame(&mut doc, vec![redo], None);
+        assert_eq!(doc.text, "one N", "and it can be redone");
+        assert!(skip_caret_undo(&ctx, &doc));
+        frame(&mut doc, vec![key(egui::Modifiers::COMMAND)], None);
+        assert_eq!(doc.text, "one 1");
+        assert!(!skip_caret_undo(&ctx, &doc), "nothing left to undo");
     }
 
     /// The empty space below a short text belongs to the text box (issue #10).

@@ -6,7 +6,7 @@ area: layout
 
 ## Setup
 
-Hide the sidebar: `press_key` `Backslash` with `{ "ctrl": true }`, then `wait` 4000 ms.
+`move_pointer` to the middle of the window, so it isn't on the line. Hide the sidebar: `press_key` `Backslash` with `{ "ctrl": true }`, then `wait` 4000 ms.
 
 ## Steps
 

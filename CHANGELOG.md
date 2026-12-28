@@ -6,6 +6,10 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `md-editor --version` (or `-V`) prints the version.
+
 ### Fixed
 
 - The toolbar's formatting buttons keep the selection and the keyboard focus in
@@ -17,6 +21,13 @@ All notable changes to md-editor are listed here. The format follows
 - A long path in the footer of the Settings window no longer runs over the
   buttons. There and in the Plugins window it ends in "…", and the full path
   shows on hover.
+- With the find bar open, a change that cut off a match at the end of the text
+  (Backspace, undo, redo) froze the app and used up all memory.
+- Ctrl+Z right after a click on Replace or Replace all undoes it; before, it did
+  nothing. Undo also no longer counts moving the caret as a step, so one Ctrl+Z
+  is enough after a click in the text.
+- "Exported to …", "Replaced … matches" and "Saved pasted image as …" leave the
+  status bar after 10 seconds, and the save state shows again. Errors stay.
 - `scripts/ai-test-env.sh`: the virtual display starts with the default
   settings, and the script stops with an error if it doesn't start. It runs in
   a D-Bus session of its own, so stopping it no longer switches off the

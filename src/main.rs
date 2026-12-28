@@ -29,6 +29,10 @@ const NO_MCP_PLUGIN: &str = "The MCP plugin is not installed: ☰ menu → Plugi
 
 fn main() -> eframe::Result {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("md-editor {}", version::version());
+        return Ok(());
+    }
     // `md-editor --mcp`: an AI agent drives md-editor through the MCP plugin,
     // over standard input and output (RD v0.7 FR-42). Checked before the
     // window opens, so the agent sees the error at once.

@@ -84,8 +84,12 @@ screen pauses it. To let an agent work unattended, give md-editor a virtual
 display of its own, for example with KDE's compositor:
 
 ```sh
-kwin_wayland --virtual --no-lockscreen --socket md-editor-agent &
+XDG_CONFIG_HOME=$(mktemp -d) dbus-run-session -- \
+    kwin_wayland --virtual --no-lockscreen --socket md-editor-agent &
 ```
+
+(`dbus-run-session` matters on a KDE desktop: without it, stopping this KWin
+can switch off your desktop's own shortcuts, such as Alt+Tab)
 
 and point the agent's md-editor at it:
 

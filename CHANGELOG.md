@@ -6,8 +6,8 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
-Phases 19 and 20, from the requirements document
-`docs/RD_v0.10_2026-12-24.docx`.
+Phases 19 to 21, from the requirements document
+`docs/RD_v0.12_2026-12-24.docx` (a draft until the owner confirms it).
 
 ### Added
 
@@ -29,6 +29,13 @@ Phases 19 and 20, from the requirements document
   agent's pointer drawn as a white arrow and a yellow ring where it clicks;
   the MCP badge is hidden in the video.
 - With `--mcp`, md-editor saves and closes when the agent disconnects.
+- Reusable AI test cases (phase 21): 24 tests in `tests/ai/cases/` covering
+  files, editing, preview, layout, find, settings, export, plugins and MCP,
+  with sample notes, a guide for the agent (`tests/ai/RUNNER.md`) and
+  `scripts/ai-test-env.sh`, which prepares an isolated environment with the
+  published MCP plugin and a virtual display.
+- `plugins.install_from` command for plugins: Install from file… with a given
+  file, so an agent can test installing without the system's file dialog.
 
 ### Changed
 

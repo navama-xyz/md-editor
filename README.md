@@ -15,7 +15,7 @@
 On RHEL 9+, AlmaLinux, Rocky Linux, CentOS Stream 9+ or Fedora:
 
 ```sh
-sudo dnf install ./md-editor-0.1.1-linux-x86_64.rpm
+sudo dnf install ./md-editor-0.1.2-linux-x86_64.rpm
 ```
 
 <details>
@@ -96,6 +96,15 @@ and point the agent's md-editor at it:
     "command": "md-editor", "args": ["--mcp"],
     "env": { "WAYLAND_DISPLAY": "md-editor-agent", "WGPU_BACKEND": "vulkan" } } } }
 ```
+
+## Testing with an AI agent
+
+[`tests/ai/`](tests/ai/) holds md-editor's reusable test cases for an AI
+agent: plain Markdown files, one per test, with setup, steps and the
+expected result. `scripts/ai-test-env.sh up` prepares a throwaway
+environment (sample notes, the MCP plugin, a virtual display) and prints the
+MCP server to give the agent; [`tests/ai/RUNNER.md`](tests/ai/RUNNER.md) is
+what the agent follows and how it reports.
 
 ## Build
 

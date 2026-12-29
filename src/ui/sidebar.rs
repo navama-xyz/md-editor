@@ -8,7 +8,7 @@ use eframe::egui::{
     vec2,
 };
 
-use crate::app::{MdEditorApp, SidebarTab};
+use crate::app::{FileMenu, MdEditorApp, SidebarTab};
 use crate::layout;
 use crate::new_file::{self, NewFile};
 use crate::outline;
@@ -24,7 +24,6 @@ const TABS_HEIGHT: f32 = 37.0;
 enum Click {
     Toggle(PathBuf),
     Open(PathBuf),
-    NewFileIn(PathBuf),
 }
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
@@ -136,28 +135,7 @@ fn tabs(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
         }
         x += width + 20.0;
     }
-    let button = Rect::from_center_size(pos2(rect.right() - 20.0, rect.top() + 20.0), vec2(24.0, 24.0));
-    app.mark("new_file_button", button);
-    if plus_button(ui, button, "new_file", "New file (Ctrl+N)") {
-        app.new_file(ui.ctx());
-    }
     painter.hline(rect.x_range(), rect.top() + TABS_HEIGHT - 0.5, Stroke::new(1.0, BORDER));
-}
-
-/// A + in `rect`; true when clicked.
-fn plus_button(ui: &Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, tip: &str) -> bool {
-    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click()).on_hover_text(tip);
-    let color = if response.hovered() {
-        ui.painter().rect_filled(rect, 5, BORDER);
-        TEXT
-    } else {
-        TEXT_DIM
-    };
-    let c = rect.center();
-    for arm in [vec2(5.0, 0.0), vec2(0.0, 5.0)] {
-        ui.painter().line_segment([c - arm, c + arm], Stroke::new(1.5, color));
-    }
-    response.clicked()
 }
 
 /// Draws tab labels with 1px letter spacing.
@@ -189,11 +167,16 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
     let mut click = None;
     // Taken out while drawing; it stays out when its folder is gone.
     let mut new_file = app.new_file.take();
-    let place = new_file.as_ref().and_then(|new| new_file::place(&rows, &new.dir));
+    let place = new_file.as_ref().and_then(|new| match new.renames() {
+        // Over the row it renames.
+        Some(path) => rows.iter().position(|r| r.entry.path == path).map(|at| (at, rows[at].depth)),
+        None => new_file::place(&rows, &new.dir),
+    });
     if place.is_none() {
         new_file = None;
     }
     let mut asked = None;
+    let mut menu = None;
 
     egui::ScrollArea::vertical()
         .id_salt("file_tree")
@@ -207,6 +190,9 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                     && at == i
                 {
                     asked = name_box(ui, new, depth, width);
+                    if new.renames().is_some() {
+                        continue;
+                    }
                 }
                 let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
                 let entry = &row.entry;
@@ -219,7 +205,7 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                 if active {
                     painter.rect_filled(rect, 0, ROW_ACTIVE);
                     painter.rect_filled(Rect::from_min_size(rect.min, vec2(2.0, ROW_HEIGHT)), 0, ACCENT);
-                } else if response.contains_pointer() {
+                } else if response.hovered() {
                     painter.rect_filled(rect, 0, ACTIVE_LINE);
                 }
                 if let Some(strength) = flash_strength(app.flash_row.as_ref(), &entry.path) {
@@ -252,20 +238,20 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                     painter.circle_filled(pos2(rect.right() - 18.0, mid_y), 3.5, ACCENT);
                 }
 
-                // A folder under the pointer has a + for a new note in it.
-                if entry.is_dir && response.contains_pointer() {
-                    let button = Rect::from_center_size(pos2(rect.right() - 19.0, mid_y), vec2(22.0, 22.0));
-                    if plus_button(ui, button, ("new_file_in", &entry.path), &format!("New file in {}", entry.name)) {
-                        click = Some(Click::NewFileIn(entry.path.clone()));
-                    }
-                }
-
                 // Long names are cut at the row's edge; show them in full on hover.
                 let response = if truncated {
                     response.on_hover_text_at_pointer(entry.name.as_str())
                 } else {
                     response
                 };
+                // What the open menu is about is outlined.
+                if app.file_menu.as_ref().is_some_and(|m| m.path == entry.path && !m.is_root) {
+                    ui.painter().rect_stroke(rect.shrink2(vec2(1.0, 0.0)), 3, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+                }
+                if response.secondary_clicked() {
+                    let pos = response.interact_pointer_pos().unwrap_or(rect.center());
+                    menu = Some(FileMenu { path: entry.path.clone(), is_dir: entry.is_dir, is_root: i == 0, pos });
+                }
                 if response.clicked() {
                     click = Some(if entry.is_dir {
                         Click::Toggle(entry.path.clone())
@@ -279,16 +265,27 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
             {
                 asked = name_box(ui, new, depth, width);
             }
+            // The empty space below stands for the open folder.
+            let empty = Rect::from_min_max(ui.cursor().min, body.max);
+            if empty.is_positive() {
+                let response = ui.interact(empty, ui.scope_id().with("empty"), Sense::click());
+                if response.secondary_clicked() {
+                    let pos = response.interact_pointer_pos().unwrap_or(empty.min);
+                    menu = Some(FileMenu { path: rows[0].entry.path.clone(), is_dir: true, is_root: true, pos });
+                }
+            }
         });
     app.new_file = new_file;
+    if menu.is_some() {
+        app.file_menu = menu;
+    }
 
     match asked {
-        Some(Asked::Create) => app.create_new_file(),
+        Some(Asked::Create) => app.use_name(ui.ctx()),
         Some(Asked::Leave) => app.new_file = None,
         None => {}
     }
     match click {
-        Some(Click::NewFileIn(dir)) => app.new_file_in(dir),
         Some(Click::Toggle(path)) => {
             if let Some(folder) = app.folder.as_mut() {
                 folder.toggle(&path);
@@ -306,8 +303,8 @@ enum Asked {
     Leave,
 }
 
-/// The box for naming a new note, as a row of the file list `depth` deep, with
-/// what is wrong with the name below it.
+/// The box for naming a note or folder, as a row of the file list `depth` deep,
+/// with what is wrong with the name below it.
 fn name_box(ui: &mut Ui, new: &mut NewFile, depth: usize, width: f32) -> Option<Asked> {
     const BOX_HEIGHT: f32 = 26.0;
     let problem = new.failed.clone().or_else(|| new.path().err());
@@ -357,6 +354,13 @@ fn name_box(ui: &mut Ui, new: &mut NewFile, depth: usize, width: f32) -> Option<
     if new.focus {
         new.focus = false;
         response.request_focus();
+        // Opened for a rename, it has the name selected, ready to be replaced.
+        if new.renames().is_some() && new.failed.is_none() && problem.is_none() {
+            let end = egui::text::CCursor::new(new.selected());
+            let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+            state.store(ui.ctx(), id);
+        }
         ui.scroll_to_rect(row, None);
         return None;
     }
@@ -522,7 +526,7 @@ mod tests {
     #[test]
     fn the_name_box_uses_up_enter_and_makes_room_for_a_problem() {
         let ctx = egui::Context::default();
-        let mut new = NewFile::new(std::env::temp_dir());
+        let mut new = NewFile::new(new_file::Kind::File, std::env::temp_dir());
         let frame = |new: &mut NewFile, events: Vec<egui::Event>| {
             let mut seen = None;
             let input = egui::RawInput {

@@ -9,7 +9,7 @@ use crate::document::{DiskChange, Document};
 use crate::folder::{self, FolderTree};
 use crate::layout::{Layout, View};
 use crate::markdown::{self, Doc, LinkTarget};
-use crate::new_file::{self, NewFile};
+use crate::new_file::NewFile;
 use crate::outline::{self, Heading};
 use crate::picker::{Picked, Picker};
 use crate::session::{self, Recent, Session};
@@ -28,6 +28,11 @@ use crate::{find, paste, text_stats, theme, ui};
 #[path = "automation.rs"]
 mod automation;
 pub use automation::Automation;
+
+// New File, New Folder, Rename, Trash and Delete, for the same reason.
+#[path = "file_actions.rs"]
+mod file_actions;
+pub use file_actions::{ConfirmDelete, FileMenu};
 
 const NEW_FILE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -168,6 +173,10 @@ pub struct MdEditorApp {
     pub preview_blocks: Vec<(usize, f32)>,
     /// The box in the Files tab for naming a new note, while it is open.
     pub new_file: Option<NewFile>,
+    /// The file list's right-click menu, while it is open (design phase 22).
+    pub file_menu: Option<FileMenu>,
+    /// "Delete …?", while it is asked.
+    pub confirm_delete: Option<ConfirmDelete>,
     /// A row to scroll into view in the Files tab on the next frame.
     pub reveal_row: Option<PathBuf>,
     /// A folder row to flash in the Files tab, and since when (path bar clicks).
@@ -240,6 +249,8 @@ impl MdEditorApp {
             preview_blocks: Vec::new(),
             outline_cache: None,
             new_file: None,
+            file_menu: None,
+            confirm_delete: None,
             reveal_row: None,
             flash_row: None,
             window: session.window,
@@ -311,99 +322,6 @@ impl MdEditorApp {
         }
     }
 
-    /// New file (Ctrl+N, the ☰ menu, the + next to the tabs): opens the name
-    /// box in the folder of the open note. With no folder open, the system's
-    /// save dialog asks where the note goes.
-    pub fn new_file(&mut self, ctx: &egui::Context) {
-        self.menu_open = false;
-        if self.pending.is_some() {
-            return;
-        }
-        let Some(root) = self.folder.as_ref().map(|f| f.root.clone()) else {
-            self.picker.new_file(ctx);
-            return;
-        };
-        let beside = self.active_doc().and_then(|d| d.path.parent()).filter(|dir| dir.starts_with(&root) && dir.is_dir());
-        let dir = beside.map_or(root, Path::to_owned);
-        self.new_file_in(dir);
-    }
-
-    /// Opens the name box for a new note in `dir` (the + on a folder's row).
-    pub fn new_file_in(&mut self, dir: PathBuf) {
-        let Some(tree) = &mut self.folder else {
-            return;
-        };
-        tree.reveal(&dir);
-        self.sidebar_tab = SidebarTab::Files;
-        self.layout.show_sidebar();
-        match &mut self.new_file {
-            // Ctrl+N again: back to the box, with the name kept.
-            Some(open) if open.dir == dir => open.focus = true,
-            _ => self.new_file = Some(NewFile::new(dir)),
-        }
-    }
-
-    /// Enter in the name box: creates the note and opens it. The box stays
-    /// open when the name can't be used.
-    pub fn create_new_file(&mut self) {
-        let Some(new) = &mut self.new_file else {
-            return;
-        };
-        new.focus = true;
-        let Ok(Some(path)) = new.path() else {
-            return;
-        };
-        if let Err(e) = new_file::create(&path) {
-            new.failed = Some(new_file::explain(&e));
-            return;
-        }
-        self.new_file = None;
-        if let Some(tree) = &mut self.folder {
-            tree.refresh();
-        }
-        self.open_file(&path);
-        self.start_writing(path);
-    }
-
-    /// Leaves the name box without creating anything (Escape), back to the editor.
-    fn cancel_new_file(&mut self) {
-        self.new_file = None;
-        if self.active_doc().is_some() {
-            let (start, end) = self.selection;
-            self.set_selection = Some(Selection { start, end, focus: true });
-        }
-    }
-
-    /// The save dialog's answer for a new note, when no folder was open.
-    fn create_picked_file(&mut self, picked: &Path, ctx: &egui::Context) {
-        let path = new_file::markdown_path(picked);
-        let existed = match new_file::create(&path) {
-            Ok(()) => false,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_file() => true,
-            Err(e) => {
-                self.notice = Some(format!("Can't create {}: {e}", path.display()));
-                return;
-            }
-        };
-        self.open_picked_file(path.clone(), ctx);
-        if existed {
-            // Whatever the dialog said about replacing it, its text stays.
-            self.notice = Some(format!("{} already exists, so it was opened", session::tilde(&path)));
-        } else {
-            self.start_writing(path);
-        }
-    }
-
-    /// Puts the cursor in the note just created at `path`.
-    fn start_writing(&mut self, path: PathBuf) {
-        if self.active_doc().is_none_or(|d| d.path != path) {
-            return;
-        }
-        self.show_editor();
-        self.set_selection = Some(Selection { start: 0, end: 0, focus: true });
-        self.reveal_row = Some(path);
-    }
-
     /// Opens a file picked with Open File: in the open folder when it is
     /// inside it, otherwise in its own folder.
     fn open_picked_file(&mut self, file: PathBuf, ctx: &egui::Context) {
@@ -448,6 +366,8 @@ impl MdEditorApp {
         self.active = None;
         self.cursor = 0;
         self.new_file = None;
+        self.file_menu = None;
+        self.confirm_delete = None;
         self.notice = None;
         self.watcher = match FolderWatcher::new(&root, ctx) {
             Ok(w) => Some(w),
@@ -1284,7 +1204,12 @@ impl MdEditorApp {
 
     fn handle_input(&mut self, ctx: &egui::Context) {
         // Not under a settings, About or Plugins window, where the box would be out of reach.
-        let window_open = self.settings_open || self.about_open || self.plugins.is_some();
+        let window_open =
+            self.settings_open || self.about_open || self.plugins.is_some() || self.confirm_delete.is_some();
+        // Enter doesn't delete: it means Cancel, like Escape.
+        if self.confirm_delete.is_some() && take_key(ctx, Modifiers::NONE, Key::Enter) {
+            self.confirm_delete = None;
+        }
         if ctx.input_mut(|i| i.consume_shortcut(&NEW_FILE)) && !window_open {
             self.new_file(ctx);
         }
@@ -1335,10 +1260,14 @@ impl MdEditorApp {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.spell_menu.is_some() {
                 self.spell_menu = None;
+            } else if self.file_menu.is_some() {
+                self.file_menu = None;
+            } else if self.confirm_delete.is_some() {
+                self.confirm_delete = None;
             } else if self.menu_open {
                 self.menu_open = false;
             } else if self.new_file.is_some() {
-                self.cancel_new_file();
+                self.leave_name_box();
             } else if self.find.open {
                 self.find_action = Some(find_bar::Action::Close);
             }
@@ -1388,6 +1317,7 @@ impl eframe::App for MdEditorApp {
         // The name box goes away with the file list.
         if self.sidebar_tab != SidebarTab::Files || !self.layout.saved.sidebar_shown {
             self.new_file = None;
+            self.file_menu = None;
         }
 
         ui::top_bar::show(ui, self);
@@ -1395,6 +1325,7 @@ impl eframe::App for MdEditorApp {
         ui::sidebar::show(ui, self);
         ui::workspace::show(ui, self);
         ui::spell_menu::show(&ctx, self);
+        ui::file_menu::show(&ctx, self);
         ui::settings_window::show(&ctx, self);
         ui::about_window::show(&ctx, self);
         ui::plugins_window::show(&ctx, self);

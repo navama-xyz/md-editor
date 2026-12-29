@@ -18,11 +18,22 @@ The **Files** tab shows the folders and Markdown files (`.md` and `.markdown`) i
 
 ## Make a new note
 
-Press <kbd>Ctrl+N</kbd>, click **+** at the top of the sidebar, or choose **☰ menu → New File…**. Type a name and press <kbd>Enter</kbd>, or press <kbd>Escape</kbd> to change your mind.
+Press <kbd>Ctrl+N</kbd> or choose **☰ menu → New File…**. Type a name and press <kbd>Enter</kbd>, or press <kbd>Escape</kbd> to change your mind.
 
-- The note goes in the same folder as the open one. To put it in another folder, point at that folder in the sidebar and click its own **+**.
+- The note goes in the same folder as the open one.
 - If the name is taken, md-editor says so and leaves the existing file alone.
 - With no folder open, it asks where to save the note.
+
+You can also right-click a folder and choose **New File** to make the note in that folder.
+
+## Rename, move to the trash or delete
+
+Right-click a note or a folder in the **Files** tab. Right-click the empty space below the list for the folder you opened.
+
+- **New Folder** makes a folder inside the one you right-clicked.
+- **Rename** changes the name in place. Press <kbd>Enter</kbd> to keep the new name, or <kbd>Escape</kbd> to leave it as it was. Links to it in other notes aren't changed.
+- **Trash** moves it to your system's trash. You can restore it from there with your file manager.
+- **Delete** deletes it for good, so md-editor asks first.
 
 ## Save
 

@@ -7,9 +7,9 @@ disableKinds = ["taxonomy", "term", "rss"]
 [params]
 description = "A lightweight Markdown editor for Linux, with a live preview. Free, open source and written in Rust."
 # The released version that the download buttons and install commands use.
-version = "0.1.3"
+version = "0.1.4"
 # Set to true once the version above has a .deb: it shows the Debian steps.
-deb = false
+deb = true
 repo = "https://github.com/navama-xyz/md-editor"
 
 # The Plugins page. After a plugin's release, set its version and checksum

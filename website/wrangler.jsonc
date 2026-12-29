@@ -1,0 +1,10 @@
+// Tells Cloudflare what `npx wrangler deploy` publishes: the built site, with
+// no code of its own. "name" must be the Worker's name in the dashboard.
+{
+  "name": "md-editor",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  }
+}

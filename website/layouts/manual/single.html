@@ -1,0 +1,6 @@
+{{ define "title" }}{{ .Title }} - md-editor manual{{ end }}
+{{ define "main" }}{{ partial "manual-top.html" . }}
+{{/* Hugo counts these backwards: Next is the page above. */}}{{ $pages := (site.GetPage "/manual").RegularPages.ByWeight }}<div class="pn">{{ with $pages.Next . }}<a href="{{ .RelPermalink }}">← {{ .Title }}</a>{{ else }}<span></span>{{ end }}{{ with $pages.Prev . }}<a href="{{ .RelPermalink }}">{{ .Title }} →</a>{{ end }}</div></article>
+{{ if gt (len (findRE `(?m)^## ` .RawContent)) 1 }}<div class="toc"><b>On this page</b>{{ .TableOfContents }}</div>{{ end }}
+</div></div>
+<script src="/manual.js"></script>{{ end }}

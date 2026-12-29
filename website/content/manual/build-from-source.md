@@ -2,7 +2,7 @@
 title = "Build from source"
 description = "Compile md-editor yourself, or make the package."
 weight = 170
-[extra]
+[params]
 group = "Look up"
 +++
 

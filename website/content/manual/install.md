@@ -2,7 +2,7 @@
 title = "Install"
 description = "Get md-editor on your computer, update it and remove it."
 weight = 10
-[extra]
+[params]
 group = "Start"
 +++
 
@@ -45,4 +45,4 @@ md-editor --version
 sudo dnf remove md-editor
 ```
 
-Your notes are never touched. Your settings stay too; see [Files it keeps](@/manual/files-it-keeps.md) to delete them.
+Your notes are never touched. Your settings stay too; see [Files it keeps](files-it-keeps.md) to delete them.

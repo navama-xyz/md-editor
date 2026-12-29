@@ -1,7 +1,0 @@
-{% extends "manual-base.html" %}
-{% block title %}{{ page.title }} - md-editor manual{% endblock title %}
-{% block description %}{{ page.description }}{% endblock description %}
-{% block article %}<h1>{{ page.title }}</h1>
-{{ page.content | safe }}
-<div class="pn">{% if page.lower %}<a href="{{ page.lower.path }}">← {{ page.lower.title }}</a>{% else %}<span></span>{% endif %}{% if page.higher %}<a href="{{ page.higher.path }}">{{ page.higher.title }} →</a>{% endif %}</div>{% endblock article %}
-{% block toc %}{% if page.toc | length > 1 %}<nav class="toc" aria-label="On this page"><b>On this page</b>{% for h in page.toc %}<a href="#{{ h.id }}">{{ h.title }}</a>{% endfor %}</nav>{% endif %}{% endblock toc %}

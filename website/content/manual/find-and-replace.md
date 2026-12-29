@@ -2,7 +2,7 @@
 title = "Find and replace"
 description = "Search the open file and replace one match or all of them."
 weight = 60
-[extra]
+[params]
 group = "Write"
 +++
 

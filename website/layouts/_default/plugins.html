@@ -1,0 +1,13 @@
+{{ define "title" }}Plugins for md-editor{{ end }}
+
+
+{{ define "main" }}
+<header class="slim"><div class="band"><div class="in">{{ partial "nav.html" . }}<div class="head"><h1>{{ .Title }}</h1><p>Add what you need, and leave out the rest. Each plugin is one file that you download here and install in md-editor.</p></div></div></div></header>
+<main id="main">
+{{ range site.Params.plugins }}<section class="band dark plug"><div class="in"><div><h2>{{ .name }}</h2><p>{{ .does }}</p>
+<div class="acts"><a class="btn y" href="{{ .repo }}/releases/download/v{{ .version }}/{{ .file }}">Download {{ .version }}</a><a class="btn w" href="{{ .manual }}">{{ .manualTitle }}</a></div>
+<dl><dt>Needs</dt><dd>md-editor {{ .needs }} or later</dd><dt>Size</dt><dd>{{ .size }}</dd><dt>SHA-256</dt><dd><code>{{ .sha256 }}</code></dd><dt>Source</dt><dd><a href="{{ .repo }}">Code and older versions</a></dd></dl></div>
+<img src="{{ .picture }}" alt="{{ .pictureShows }}"></div></section>{{ end }}
+<div class="band"><article class="in how">{{ .Content }}</article></div>
+</main>
+{{ end }}

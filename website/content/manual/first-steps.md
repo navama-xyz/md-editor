@@ -2,7 +2,7 @@
 title = "First steps"
 description = "Open a folder of notes and write your first one."
 weight = 20
-[extra]
+[params]
 group = "Start"
 +++
 

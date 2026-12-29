@@ -2,7 +2,7 @@
 title = "Spell check"
 description = "Fix spelling, teach it your words, and change the language."
 weight = 80
-[extra]
+[params]
 group = "Write"
 +++
 

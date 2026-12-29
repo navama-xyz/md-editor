@@ -2,7 +2,7 @@
 title = "Formatting and lists"
 description = "Bold, headings, lists, tables and the rest of Markdown."
 weight = 40
-[extra]
+[params]
 group = "Write"
 +++
 

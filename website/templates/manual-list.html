@@ -1,1 +1,0 @@
-{% set manual = get_section(path="manual/_index.md") %}{% set_global group = "" %}{% for p in manual.pages %}{% if p.extra.group != group %}{% set_global group = p.extra.group %}<b>{{ group }}</b>{% endif %}<a href="{{ p.path }}"{% if page is defined and page.path == p.path %} aria-current="page"{% endif %}>{{ p.title }}</a>{% endfor %}

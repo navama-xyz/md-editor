@@ -2,7 +2,7 @@
 title = "Settings"
 description = "Fonts, text size, word wrap and the settings file."
 weight = 100
-[extra]
+[params]
 group = "Make it yours"
 +++
 
@@ -16,7 +16,7 @@ Open **Settings** from the ☰ menu or with <kbd>Ctrl+,</kbd>. Changes show at o
 | Font size | The size of the text you write, from 10 to 24 |
 | Word wrap | Long lines continue on the next row. <kbd>Alt+Z</kbd> switches it too. |
 | Text size | The size of the preview, from 11 to 24 |
-| Spell check | On or off, and its [language](@/manual/spell-check.md) |
+| Spell check | On or off, and its [language](spell-check.md) |
 
 **Reset to defaults** puts everything back.
 

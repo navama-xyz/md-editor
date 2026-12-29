@@ -10,6 +10,8 @@ use eframe::egui;
 pub enum Picked {
     Folder(PathBuf),
     File(PathBuf),
+    /// Where to create a new note.
+    NewFile(PathBuf),
     /// Where to save a DOCX export.
     ExportTo(PathBuf),
     /// A plugin file to install (RD v0.7 FR-39).
@@ -35,6 +37,18 @@ impl Picker {
                 .add_filter("Markdown", &["md", "markdown"])
                 .pick_file()
                 .map(Picked::File)
+        });
+    }
+
+    /// The save dialog for a new note, when no folder is open.
+    pub fn new_file(&mut self, ctx: &egui::Context) {
+        self.run(ctx, || {
+            rfd::FileDialog::new()
+                .set_title("New File")
+                .add_filter("Markdown", &["md", "markdown"])
+                .set_file_name("untitled.md")
+                .save_file()
+                .map(Picked::NewFile)
         });
     }
 

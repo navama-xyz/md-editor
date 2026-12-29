@@ -14,13 +14,7 @@ Press <kbd>Ctrl+O</kbd> and choose a folder. Its Markdown files appear in the si
 
 ## Make a new note
 
-md-editor opens files that already exist. To start a new note, make an empty file whose name ends in `.md` in your folder, with your file manager or in a terminal:
-
-```sh
-touch ~/notes/my-note.md
-```
-
-It shows up in the sidebar by itself.
+Press <kbd>Ctrl+N</kbd>, type a name in the box that appears in the sidebar, and press <kbd>Enter</kbd>. The note opens, ready for you to write. md-editor adds `.md` to the name for you.
 
 ## Write
 

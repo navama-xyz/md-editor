@@ -7,6 +7,7 @@ mod folder;
 mod fonts;
 mod layout;
 mod markdown;
+mod new_file;
 mod outline;
 mod paste;
 mod picker;

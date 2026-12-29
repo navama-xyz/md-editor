@@ -220,6 +220,7 @@ fn side_id() -> egui::Id {
 }
 
 enum MenuAction {
+    NewFile,
     OpenFile,
     OpenFolder,
     Recent(Recent),
@@ -307,7 +308,7 @@ fn detail_row(ui: &mut Ui, width: f32, name: &str, detail: &str, current: bool, 
 
 const EXPORT_WIDTH: f32 = 240.0;
 
-/// The ☰ menu under `button` (designs 8c, 11a): open file or folder, recent
+/// The ☰ menu under `button` (designs 8c, 11a): new file, open file or folder, recent
 /// files and DOCX export in side menus, find, settings. Closes on a choice,
 /// a click outside it or Escape.
 fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
@@ -324,6 +325,9 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
             menu_frame().show(ui, |ui| {
                 ui.set_width(MENU_WIDTH - 8.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
+                if plain_row(ui, "New File…", Some("Ctrl+N"), true, &mut open) {
+                    action = Some(MenuAction::NewFile);
+                }
                 if plain_row(ui, "Open File…", Some("Ctrl+Shift+O"), true, &mut open) {
                     action = Some(MenuAction::OpenFile);
                 }
@@ -415,6 +419,7 @@ fn main_menu(ui: &Ui, app: &mut MdEditorApp, button: Rect) {
     ctx.data_mut(|d| d.insert_temp(side_id(), open));
 
     match action {
+        Some(MenuAction::NewFile) => app.new_file(&ctx),
         Some(MenuAction::OpenFile) => app.open_file_dialog(&ctx),
         Some(MenuAction::OpenFolder) => app.open_folder_dialog(&ctx),
         Some(MenuAction::Recent(entry)) => app.open_recent(entry, &ctx),

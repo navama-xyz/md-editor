@@ -311,7 +311,7 @@ pub(super) fn text_button(ui: &mut Ui, right: f32, center_y: f32, label: &str) -
 }
 
 /// The yellow main button (design 20b, 20d); (rect, clicked).
-fn primary_button(ui: &mut Ui, right: f32, center_y: f32, label: &str) -> (Rect, bool) {
+pub(super) fn primary_button(ui: &mut Ui, right: f32, center_y: f32, label: &str) -> (Rect, bool) {
     let width = ui.painter().layout_no_wrap(label.to_owned(), ui_strong_font(12.0), BG).size().x + 24.0;
     let r = Rect::from_min_size(pos2(right - width, center_y - 14.0), vec2(width, 28.0));
     let response = ui.interact(r, ui.scope_id().with(("primary", label)), Sense::click());

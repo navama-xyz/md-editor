@@ -32,7 +32,7 @@ pub use automation::Automation;
 // New File, New Folder, Rename, Trash and Delete, for the same reason.
 #[path = "file_actions.rs"]
 mod file_actions;
-pub use file_actions::{ConfirmDelete, FileMenu};
+pub use file_actions::{ConfirmDelete, FileMenu, UpdateLinks, counted};
 
 const NEW_FILE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -180,6 +180,10 @@ pub struct MdEditorApp {
     pub marked_folder: Option<PathBuf>,
     /// "Delete …?", while it is asked.
     pub confirm_delete: Option<ConfirmDelete>,
+    /// The search for links to what was just renamed, while it runs.
+    link_search: Option<std::sync::mpsc::Receiver<UpdateLinks>>,
+    /// "Update … links …?", while it is asked (design phase 25).
+    pub update_links: Option<UpdateLinks>,
     /// A row to scroll into view in the Files tab on the next frame.
     pub reveal_row: Option<PathBuf>,
     /// A folder row to flash in the Files tab, and since when (path bar clicks).
@@ -258,6 +262,8 @@ impl MdEditorApp {
             file_menu: None,
             marked_folder: None,
             confirm_delete: None,
+            link_search: None,
+            update_links: None,
             reveal_row: None,
             flash_row: None,
             window: session.window,
@@ -378,6 +384,8 @@ impl MdEditorApp {
         self.file_menu = None;
         self.marked_folder = None;
         self.confirm_delete = None;
+        self.link_search = None;
+        self.update_links = None;
         self.notice = None;
         self.watcher = match FolderWatcher::new(&root, ctx) {
             Ok(w) => Some(w),
@@ -1223,8 +1231,20 @@ impl MdEditorApp {
 
     fn handle_input(&mut self, ctx: &egui::Context) {
         // Not under a settings, About or Plugins window, where the box would be out of reach.
-        let window_open =
-            self.settings_open || self.about_open || self.plugins.is_some() || self.confirm_delete.is_some();
+        let window_open = self.settings_open
+            || self.about_open
+            || self.plugins.is_some()
+            || self.confirm_delete.is_some()
+            || self.update_links.is_some();
+        if self.update_links.is_some() {
+            // A held Enter, still down from the name box, doesn't answer.
+            let pressed = ctx.input(|i| {
+                i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. }))
+            });
+            if take_key(ctx, Modifiers::NONE, Key::Enter) && pressed {
+                self.change_links(ctx);
+            }
+        }
         // Enter doesn't delete: it means Cancel, like Escape.
         if self.confirm_delete.is_some() && take_key(ctx, Modifiers::NONE, Key::Enter) {
             self.confirm_delete = None;
@@ -1283,6 +1303,8 @@ impl MdEditorApp {
                 self.file_menu = None;
             } else if self.confirm_delete.is_some() {
                 self.confirm_delete = None;
+            } else if self.update_links.is_some() {
+                self.leave_links();
             } else if self.menu_open {
                 self.menu_open = false;
             } else if self.new_file.is_some() {
@@ -1344,6 +1366,7 @@ impl eframe::App for MdEditorApp {
         ui::sidebar::show(ui, self);
         ui::workspace::show(ui, self);
         ui::spell_menu::show(&ctx, self);
+        self.poll_link_search();
         ui::file_menu::show(&ctx, self);
         ui::settings_window::show(&ctx, self);
         ui::about_window::show(&ctx, self);

@@ -31,7 +31,7 @@ You can also right-click a folder and choose **New File** to make the note in th
 Right-click a note or a folder in the **Files** tab. Right-click the empty space below the list for the folder you opened.
 
 - **New Folder** makes a folder inside the one you right-clicked.
-- **Rename** changes the name in place. Press <kbd>Enter</kbd> to keep the new name, or <kbd>Escape</kbd> to leave it as it was. Links to it in other notes aren't changed.
+- **Rename** changes the name in place. Press <kbd>Enter</kbd> to keep the new name, or <kbd>Escape</kbd> to leave it as it was. If other notes link to it, md-editor asks if it should update those links. **Update** changes them, and **Leave them** changes nothing else.
 - **Trash** moves it to your system's trash. You can restore it from there with your file manager.
 - **Delete** deletes it for good, so md-editor asks first.
 

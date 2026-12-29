@@ -1,7 +1,7 @@
 //! Outline / table of contents (FR-16): the document's top-level headings,
 //! with collapsible sections and the section currently in view.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::markdown::{self, Block, Doc};
 
@@ -31,15 +31,16 @@ pub struct Row {
 /// Top-level headings in document order. Headings inside quotes or lists
 /// are left out, as in GitHub's table of contents.
 pub fn headings(doc: &Doc) -> Vec<Heading> {
-    let mut seen: Vec<(u8, String)> = Vec::new();
+    let mut seen: HashMap<(u8, String), usize> = HashMap::new();
     doc.blocks
         .iter()
         .zip(&doc.block_lines)
         .filter_map(|(block, &line)| match block {
             Block::Heading { level, content } => {
                 let text = markdown::plain_text(content).trim().to_owned();
-                let nth = seen.iter().filter(|(l, t)| l == level && *t == text).count();
-                seen.push((*level, text.clone()));
+                let count = seen.entry((*level, text.clone())).or_default();
+                let nth = *count;
+                *count += 1;
                 Some(Heading { level: *level, key: format!("{level}:{nth}:{text}"), text, line })
             }
             _ => None,

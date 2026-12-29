@@ -20,6 +20,10 @@ All notable changes to md-editor are listed here. The format follows
 - A big note's memory is given back when you open another one. Before, a 1 MB
   note could keep about 390 MB until the app was closed. A note you leave keeps
   at most 4 MB of undo steps, so a big one keeps only its newest steps.
+- An open big note takes far less memory: a 1 MB note about 80 MB instead of
+  310 MB, a 5 MB note about 240 MB instead of 1.4 GB. Its undo steps take at most
+  50 MB, so a 1 MB note keeps about 50 of them and a 5 MB note about 10. Clicking
+  around in a big note no longer uses them up. AI test case T36 covers it.
 - Big notes are drawn about twice as fast: line numbers and spelling underlines
   that are off screen are no longer drawn.
 

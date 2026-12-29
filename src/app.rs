@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
@@ -189,7 +189,7 @@ pub struct MdEditorApp {
     /// A folder row to flash in the Files tab, and since when (path bar clicks).
     pub flash_row: Option<(PathBuf, Instant)>,
     /// Headings of the parsed document they were taken from, reused until it changes.
-    pub outline_cache: Option<(Arc<Doc>, Arc<Vec<Heading>>)>,
+    pub outline_cache: Option<(Weak<Doc>, Arc<Vec<Heading>>)>,
     /// Window size and state, as of the last frame.
     window: Option<[f32; 2]>,
     maximized: bool,
@@ -1091,10 +1091,11 @@ impl MdEditorApp {
         let path = self.active_doc()?.path.clone();
         let doc = self.preview.doc_for(&path)?;
         match &self.outline_cache {
-            Some((cached, headings)) if Arc::ptr_eq(cached, &doc) => Some(headings.clone()),
+            Some((cached, headings)) if std::ptr::eq(cached.as_ptr(), Arc::as_ptr(&doc)) => Some(headings.clone()),
             _ => {
                 let headings = Arc::new(outline::headings(&doc));
-                self.outline_cache = Some((doc, headings.clone()));
+                // Weak: a big note parsed is big too, and this one may be old.
+                self.outline_cache = Some((Arc::downgrade(&doc), headings.clone()));
                 Some(headings)
             }
         }

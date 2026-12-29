@@ -1,5 +1,5 @@
 // Runs before the site's pages (see wrangler.jsonc): sends http:// to https://.
-const HOST = 'md-editor.navama.xyz';
+const HOST = 'mde.navama.xyz';
 
 export default {
   fetch(request, env) {

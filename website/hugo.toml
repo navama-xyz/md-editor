@@ -1,5 +1,5 @@
-# md-editor's website: https://md-editor.navama.xyz (see README.md here).
-baseURL = "https://md-editor.navama.xyz/"
+# md-editor's website: https://mde.navama.xyz (see README.md here).
+baseURL = "https://mde.navama.xyz/"
 title = "md-editor"
 languageCode = "en"
 disableKinds = ["taxonomy", "term", "rss"]

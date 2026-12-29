@@ -6,6 +6,12 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A `.deb` package for Debian 12, Ubuntu 22.04, Linux Mint 21 and later.
+  `scripts/build-deb.sh` builds it, and `scripts/build-packages.sh all` builds
+  both packages from the same binary.
+
 ## [0.1.3] - 2026-12-29
 
 Mostly fixes. Works with the MCP plugin 0.1.1

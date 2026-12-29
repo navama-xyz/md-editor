@@ -4,7 +4,7 @@
 # needs RHEL 9's glibc and runs on RHEL 9 and later, AlmaLinux, Rocky Linux,
 # CentOS Stream 9 and later, and current Fedora (RD NFR-06, D-040).
 #
-# scripts/build-rpm.sh runs the published image built from this file,
+# scripts/build-packages.sh runs the published image built from this file,
 # docker.io/zukidocker/navama:md-editor-build (RD D-048). To rebuild it (the owner
 # pushes it):
 #   podman build -t docker.io/zukidocker/navama:md-editor-build -f dockerfiles/build.Dockerfile dockerfiles

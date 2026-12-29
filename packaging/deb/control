@@ -1,0 +1,23 @@
+# The .deb's name, dependencies and description, as md-editor.spec has them for
+# the .rpm. packaging/build-deb.sh fills in the @...@ values and leaves out
+# these comment lines.
+#
+# Most libraries are loaded at run time (dlopen), so they are listed by hand:
+# Wayland and X11 windows, keyboard layouts and OpenGL (EGL) with its drivers.
+# fontconfig lists the fonts, xdg-open opens web links, and the desktop's
+# portal shows the Open File and Open Folder windows.
+Package: md-editor
+Version: @VERSION@
+Architecture: amd64
+Maintainer: NAVAMA.xyz
+Installed-Size: @SIZE@
+Section: editors
+Priority: optional
+Homepage: https://mde.navama.xyz
+Depends: libc6 (>= @GLIBC@), libgcc-s1, libegl1, libgl1-mesa-dri, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, fontconfig, xdg-utils
+Recommends: xdg-desktop-portal
+Suggests: hunspell-en-us
+Description: Lightweight Markdown editor with live preview
+ md-editor is a lightweight, minimal Markdown editor for Linux with a live
+ preview, a folder sidebar, an outline, find and replace, spell check and
+ DOCX export.

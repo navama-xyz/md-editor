@@ -10,6 +10,7 @@ group = "Look up"
 
 | Action | Shortcut |
 |---|---|
+| New file | <kbd>Ctrl+N</kbd> |
 | Open a folder | <kbd>Ctrl+O</kbd> |
 | Open a file | <kbd>Ctrl+Shift+O</kbd> |
 | Save | <kbd>Ctrl+S</kbd> |

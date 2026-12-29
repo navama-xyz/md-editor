@@ -9,7 +9,9 @@ All notable changes to md-editor are listed here. The format follows
 ### Added
 
 - After you rename a note or folder, md-editor finds the links to it in the other
-  notes and asks before it updates them. AI test case T35 covers it.
+  notes and asks before it updates them. AI test case T35 covers
+  it, and the six-hour memory test (T31) renames linked folders and edits a 1 MB
+  note too.
 
 ### Fixed
 

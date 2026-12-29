@@ -4,6 +4,13 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Clicking a folder in the file list marks it, and takes the mark off the note
+  that was clicked before. AI test case T34 covers it.
+
 ## [0.1.5] - 2026-12-29
 
 New files from inside the app, a right-click menu in the file list, a package for

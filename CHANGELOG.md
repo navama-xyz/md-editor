@@ -10,6 +10,11 @@ All notable changes to md-editor are listed here. The format follows
 
 - Clicking a folder in the file list marks it, and takes the mark off the note
   that was clicked before. AI test case T34 covers it.
+- A big note's memory is given back when you open another one. Before, a 1 MB
+  note could keep about 390 MB until the app was closed. A note you leave keeps
+  at most 4 MB of undo steps, so a big one keeps only its newest steps.
+- Big notes are drawn about twice as fast: line numbers and spelling underlines
+  that are off screen are no longer drawn.
 
 ## [0.1.5] - 2026-12-29
 

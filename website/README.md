@@ -23,7 +23,8 @@ GitHub Releases.
 ## Hosting: Cloudflare Workers
 
 Cloudflare builds the site from this repository, and a merge to `main`
-publishes it. `wrangler.jsonc` says what to publish. The build settings:
+publishes it. `wrangler.jsonc` says what to publish. `worker.js` sends
+`http://` visitors to `https://`. The build settings:
 
 | Setting | Value |
 |---|---|

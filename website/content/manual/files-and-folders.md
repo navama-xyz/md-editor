@@ -24,6 +24,17 @@ Press <kbd>Ctrl+N</kbd> or choose **☰ menu → New File…**. Type a name and 
 - If the name is taken, md-editor says so and leaves the existing file alone.
 - With no folder open, it asks where to save the note.
 
+You can also right-click a folder and choose **New File** to make the note in that folder.
+
+## Rename, move to the trash or delete
+
+Right-click a note or a folder in the **Files** tab. Right-click the empty space below the list for the folder you opened.
+
+- **New Folder** makes a folder inside the one you right-clicked.
+- **Rename** changes the name in place. Press <kbd>Enter</kbd> to keep the new name, or <kbd>Escape</kbd> to leave it as it was. Links to it in other notes aren't changed.
+- **Trash** moves it to your system's trash. You can restore it from there with your file manager.
+- **Delete** deletes it for good, so md-editor asks first.
+
 ## Save
 
 md-editor saves two seconds after your last change. A yellow dot next to a file's name means it has changes that aren't saved yet. Press <kbd>Ctrl+S</kbd> to save at once.

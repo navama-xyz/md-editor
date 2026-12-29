@@ -15,6 +15,10 @@ New files from inside the app, a package for Debian and Ubuntu, and a website:
 - New file: press Ctrl+N or choose **New File…** in the ☰ menu, and type a name in
   the file list. An existing file is never overwritten. AI test case T32 covers
   it, and the six-hour memory test (T31) makes new files too.
+- A right-click menu in the file list: **New File**, **New Folder**, **Rename**,
+  **Trash** and **Delete**. An open note keeps its unsaved changes and undo steps
+  when it or its folder is renamed. Delete asks first, and Trash doesn't, because
+  you can get the file back from the system's trash. AI test case T33 covers it.
 - A `.deb` package for Debian 12, Ubuntu 22.04, Linux Mint 21 and later.
   `scripts/build-deb.sh` builds it, and `scripts/build-packages.sh all` builds
   both packages from the same binary.

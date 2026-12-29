@@ -542,7 +542,43 @@ def naming(e, notes, n):
     e.open(notes / "README.md")
 
 
-GROUPS = [files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files, naming]
+def file_menu(e, notes, n):
+    """The file list's right-click menu: New Folder, Rename and Delete."""
+    e.open(notes / "README.md")
+    e.run("sidebar.tab", tab="files")
+    x, y = 60, 127  # the first row below the open folder; the menu opens there
+
+    def choose(dy):
+        e.tool("click", x=x, y=y, button="secondary")
+        e.wait(200)
+        e.click(x + 40, y + dy)
+        e.wait(200)
+
+    for i in range(3):
+        made, renamed = notes / f"0-made-{n}-{i}", notes / f"0-renamed-{n}-{i}"
+        made.mkdir()  # sorts first, so it is that row
+        e.wait(500)
+        choose(52)
+        e.type("inner")
+        e.key("Enter")
+        e.wait(200)
+        e.expect((made / "inner").is_dir(), "New Folder made nothing")
+        choose(91)
+        e.type(renamed.name)
+        e.key("Enter")
+        e.wait(200)
+        e.expect(renamed.is_dir() and not made.exists(), "Rename didn't rename")
+        choose(160)
+        e.key("Enter")  # means Cancel
+        e.wait(200)
+        e.expect(renamed.is_dir(), "Enter deleted the folder")
+        shutil.rmtree(renamed)
+        e.wait(300)
+
+
+GROUPS = [
+    files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files, naming, file_menu,
+]
 
 
 def rest(e, notes):

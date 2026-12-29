@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}{% set v = config.extra.version %}<div class="home"><header class="hero"><div class="band"><div class="in">{% include "nav.html" %}
+<div class="copy"><h1>A lightweight Markdown editor for Linux</h1><div><p>Write on the left, see the page on the right. A native app written in Rust, free and open source. Your notes stay plain <code>.md</code> files in your own folders.</p><div class="acts"><a class="btn" href="#get">Download {{ config.extra.version }}</a><a class="btn line" href="/manual/">Read the manual</a></div></div></div></div></div>
+<div class="band fade"><div class="in"><div class="win"><div class="bar"><img src="/md-editor.svg" alt=""><b>md-editor</b><div class="tb" role="toolbar" aria-label="Formatting"><button data-w="**" aria-label="Bold">B</button><button data-w="*" aria-label="Italic"><i>I</i></button><button data-w="~~" aria-label="Strikethrough"><s>S</s></button><button data-w="`" aria-label="Code">&lt;/&gt;</button></div><span class="f">notes / weekend-hike.md</span></div>
+<div class="panes"><div class="ed"><pre id="hl" aria-hidden="true"></pre><textarea id="src" spellcheck="false" aria-label="Try writing Markdown">
+# Weekend hike
+
+Meet at **7:30** by the *north gate*.
+
+- [x] Check the weather
+- [ ] Pack the stove
+- [ ] Bring a map
+
+| Leg   | Distance |
+|-------|----------|
+| Ridge | 4 km     |
+| Lake  | 9 km     |
+
+> Leave no trace.
+</textarea></div><div class="pv" id="pv" aria-live="off"></div></div></div><p class="note">Go on, type in it. This is a small copy for your browser; the real app does much more.</p></div></div></header>
+<main id="main"><section class="band film"><div class="in"><h2>See it in one minute</h2><video controls preload="none" poster="/promo-poster.jpg" src="/videos/md-editor-promo.mp4" aria-label="Promo video of md-editor, with sound"></video></div></section>
+<section class="band" id="features"><div class="in"><h2>What it does</h2><div class="tour"><div role="tablist" aria-label="Features" id="tabs"></div><figure role="tabpanel" id="panel" aria-labelledby="t0"><img id="shot" alt=""></figure></div></div></section>
+<section class="band dark agent"><div class="in"><div><h2>AI agents can use it too</h2><p>With the MCP server plugin, an agent can open files, type, click, take screenshots and record short videos in <span style="white-space:nowrap">md-editor</span>. Install the plugin, then add this to your agent:</p><pre class="c" tabindex="0">{ "mcpServers": { "md-editor": {
+    "command": "md-editor",
+    "args": ["--mcp"] } } }</pre><div class="acts"><a class="btn y" href="/plugins/">Get the plugin</a><a class="btn w" href="/manual/ai-agents/">Set up an agent</a></div></div><img src="/gifs/18-mcp-agent.gif" alt="An agent writes a note in md-editor over MCP" loading="lazy"></div></section>
+<section class="band get" id="get"><div class="in"><h2>Get md-editor</h2><div class="dl"><div><h3>Fedora, RHEL, Alma, Rocky</h3><p>Fedora, or version 9 and later of the others.</p><pre class="c" tabindex="0">sudo dnf install ./md-editor-{{ v }}-linux-x86_64.rpm</pre><a class="btn" href="{{ config.extra.repo }}/releases/download/v{{ v }}/md-editor-{{ v }}-linux-x86_64.rpm">Download .rpm</a></div>{% if config.extra.deb %}<div><h3>Debian, Ubuntu, Mint</h3><p>Debian 12, Ubuntu 22.04, Mint 21, and later.</p><pre class="c" tabindex="0">sudo apt install ./md-editor-{{ v }}-linux-x86_64.deb</pre><a class="btn" href="{{ config.extra.repo }}/releases/download/v{{ v }}/md-editor-{{ v }}-linux-x86_64.deb">Download .deb</a></div>{% else %}<div><h3>Debian, Ubuntu, Mint</h3><p>Debian 12, Ubuntu 22.04, Mint 21, and later.</p><span class="soon">Coming in the next version</span></div>{% endif %}</div><p class="small">For 64-bit Intel and AMD computers. MIT license. <a href="{{ config.extra.repo }}/releases">All releases and checksums</a></p></div></section></main></div><script src="/home.js"></script>{% endblock body %}

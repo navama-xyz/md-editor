@@ -10,7 +10,7 @@
   <img src="design/icon/navama-xyz-lockup-readme.svg" width="260" alt="NAVAMA.xyz">
 </p>
 
-![Editor and live preview, scrolled in sync](docs/screenshot.png)
+![md-editor in action: live preview, synced scrolling, find and replace, layouts and DOCX export](docs/images/promo-short.gif)
 
 ## Install
 

@@ -6,9 +6,20 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-29
+
+Mostly fixes. Works with the MCP plugin 0.1.1
+([md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases/tag/v0.1.1)).
+
 ### Added
 
 - `md-editor --version` (or `-V`) prints the version.
+- Seven more AI test cases (T25 to T31). T31 uses every function for six hours
+  to find memory leaks (`scripts/ai-soak-test.py`).
+
+### Changed
+
+- `scripts/ai-test-env.sh` installs the MCP plugin 0.1.1 by default.
 
 ### Fixed
 

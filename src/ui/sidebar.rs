@@ -163,7 +163,11 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
         return;
     };
     let rows = folder.rows();
-    let active_path = app.active_doc().map(|d| d.path.clone());
+    // A marked folder that is gone gives the mark back to the open note.
+    if app.marked_folder.as_ref().is_some_and(|dir| !rows.iter().any(|r| r.entry.path == *dir)) {
+        app.marked_folder = None;
+    }
+    let marked = app.marked_folder.clone().or_else(|| app.active_doc().map(|d| d.path.clone()));
     let mut click = None;
     // Taken out while drawing; it stays out when its folder is gone.
     let mut new_file = app.new_file.take();
@@ -201,7 +205,7 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                     app.reveal_row = None;
                 }
                 let painter = ui.painter();
-                let active = !entry.is_dir && active_path.as_ref() == Some(&entry.path);
+                let active = marked.as_ref() == Some(&entry.path);
                 if active {
                     painter.rect_filled(rect, 0, ROW_ACTIVE);
                     painter.rect_filled(Rect::from_min_size(rect.min, vec2(2.0, ROW_HEIGHT)), 0, ACCENT);
@@ -290,6 +294,7 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
             if let Some(folder) = app.folder.as_mut() {
                 folder.toggle(&path);
             }
+            app.marked_folder = Some(path);
         }
         Some(Click::Open(path)) => app.open_file(&path),
         None => {}

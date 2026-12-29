@@ -118,6 +118,9 @@ impl MdEditorApp {
         if let Some(tree) = &mut self.folder {
             tree.renamed(from, to);
         }
+        if let Some(new) = self.marked_folder.as_ref().and_then(|dir| renamed(dir, from, to)) {
+            self.marked_folder = Some(new);
+        }
         for (i, doc) in self.docs.iter_mut().enumerate() {
             let Some(path) = renamed(&doc.path, from, to) else { continue };
             // The text box, with its undo steps, goes by the path.

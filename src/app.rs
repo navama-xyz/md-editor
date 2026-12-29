@@ -175,6 +175,9 @@ pub struct MdEditorApp {
     pub new_file: Option<NewFile>,
     /// The file list's right-click menu, while it is open (design phase 22).
     pub file_menu: Option<FileMenu>,
+    /// The folder clicked last in the file list: its row is marked. `None`
+    /// marks the open note (design phase 23).
+    pub marked_folder: Option<PathBuf>,
     /// "Delete …?", while it is asked.
     pub confirm_delete: Option<ConfirmDelete>,
     /// A row to scroll into view in the Files tab on the next frame.
@@ -250,6 +253,7 @@ impl MdEditorApp {
             outline_cache: None,
             new_file: None,
             file_menu: None,
+            marked_folder: None,
             confirm_delete: None,
             reveal_row: None,
             flash_row: None,
@@ -367,6 +371,7 @@ impl MdEditorApp {
         self.cursor = 0;
         self.new_file = None;
         self.file_menu = None;
+        self.marked_folder = None;
         self.confirm_delete = None;
         self.notice = None;
         self.watcher = match FolderWatcher::new(&root, ctx) {
@@ -388,6 +393,8 @@ impl MdEditorApp {
     }
 
     pub fn open_file(&mut self, path: &Path) {
+        // Also when it is open already: its row gets the mark back.
+        self.marked_folder = None;
         if self.active_doc().is_some_and(|d| d.path == path) {
             return;
         }

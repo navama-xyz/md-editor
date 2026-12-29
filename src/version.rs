@@ -1,5 +1,5 @@
 //! The app version (FR-28, D-047). It is set when compiling with a version
-//! tag, `MD_EDITOR_VERSION=v0.2.0 cargo build --release` (scripts/build-rpm.sh
+//! tag, `MD_EDITOR_VERSION=v0.2.0 cargo build --release` (scripts/build-packages.sh
 //! passes its argument the same way); without one it is Cargo.toml's version.
 
 /// The tag given at compile time, or Cargo.toml's version.

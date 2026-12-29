@@ -5,11 +5,13 @@
   "name": "md-editor",
   "main": "./worker.js",
   "compatibility_date": "2026-12-01",
+  // `npx wrangler preview`, which builds the other branches, needs this block.
+  "previews": {},
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    // Pages go through worker.js. Pictures, videos and fonts don't need to.
-    "run_worker_first": ["/*", "!/gifs/*", "!/videos/*", "!/fonts/*"]
+    // Pages and videos go through worker.js. Pictures and fonts don't need to.
+    "run_worker_first": ["/*", "!/gifs/*", "!/fonts/*"]
   }
 }

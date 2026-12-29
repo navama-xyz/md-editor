@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use eframe::egui::{
-    self, Align2, Frame, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2,
+    self, Align2, Frame, Key, Margin, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, pos2,
+    vec2,
 };
 
 use crate::app::{MdEditorApp, SidebarTab};
 use crate::layout;
+use crate::new_file::{self, NewFile};
 use crate::outline;
 use crate::theme::*;
 use crate::ui::panes;
@@ -22,6 +24,7 @@ const TABS_HEIGHT: f32 = 37.0;
 enum Click {
     Toggle(PathBuf),
     Open(PathBuf),
+    NewFileIn(PathBuf),
 }
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
@@ -133,7 +136,28 @@ fn tabs(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
         }
         x += width + 20.0;
     }
+    let button = Rect::from_center_size(pos2(rect.right() - 20.0, rect.top() + 20.0), vec2(24.0, 24.0));
+    app.mark("new_file_button", button);
+    if plus_button(ui, button, "new_file", "New file (Ctrl+N)") {
+        app.new_file(ui.ctx());
+    }
     painter.hline(rect.x_range(), rect.top() + TABS_HEIGHT - 0.5, Stroke::new(1.0, BORDER));
+}
+
+/// A + in `rect`; true when clicked.
+fn plus_button(ui: &Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, tip: &str) -> bool {
+    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click()).on_hover_text(tip);
+    let color = if response.hovered() {
+        ui.painter().rect_filled(rect, 5, BORDER);
+        TEXT
+    } else {
+        TEXT_DIM
+    };
+    let c = rect.center();
+    for arm in [vec2(5.0, 0.0), vec2(0.0, 5.0)] {
+        ui.painter().line_segment([c - arm, c + arm], Stroke::new(1.5, color));
+    }
+    response.clicked()
 }
 
 /// Draws tab labels with 1px letter spacing.
@@ -163,6 +187,13 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
     let rows = folder.rows();
     let active_path = app.active_doc().map(|d| d.path.clone());
     let mut click = None;
+    // Taken out while drawing; it stays out when its folder is gone.
+    let mut new_file = app.new_file.take();
+    let place = new_file.as_ref().and_then(|new| new_file::place(&rows, &new.dir));
+    if place.is_none() {
+        new_file = None;
+    }
+    let mut asked = None;
 
     egui::ScrollArea::vertical()
         .id_salt("file_tree")
@@ -171,7 +202,12 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(7.0);
             let width = body.width() - 1.0;
-            for row in &rows {
+            for (i, row) in rows.iter().enumerate() {
+                if let (Some(new), Some((at, depth))) = (&mut new_file, place)
+                    && at == i
+                {
+                    asked = name_box(ui, new, depth, width);
+                }
                 let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
                 let entry = &row.entry;
                 if app.reveal_row.as_ref() == Some(&entry.path) {
@@ -183,7 +219,7 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                 if active {
                     painter.rect_filled(rect, 0, ROW_ACTIVE);
                     painter.rect_filled(Rect::from_min_size(rect.min, vec2(2.0, ROW_HEIGHT)), 0, ACCENT);
-                } else if response.hovered() {
+                } else if response.contains_pointer() {
                     painter.rect_filled(rect, 0, ACTIVE_LINE);
                 }
                 if let Some(strength) = flash_strength(app.flash_row.as_ref(), &entry.path) {
@@ -216,6 +252,14 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                     painter.circle_filled(pos2(rect.right() - 18.0, mid_y), 3.5, ACCENT);
                 }
 
+                // A folder under the pointer has a + for a new note in it.
+                if entry.is_dir && response.contains_pointer() {
+                    let button = Rect::from_center_size(pos2(rect.right() - 19.0, mid_y), vec2(22.0, 22.0));
+                    if plus_button(ui, button, ("new_file_in", &entry.path), &format!("New file in {}", entry.name)) {
+                        click = Some(Click::NewFileIn(entry.path.clone()));
+                    }
+                }
+
                 // Long names are cut at the row's edge; show them in full on hover.
                 let response = if truncated {
                     response.on_hover_text_at_pointer(entry.name.as_str())
@@ -230,9 +274,21 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                     });
                 }
             }
+            if let (Some(new), Some((at, depth))) = (&mut new_file, place)
+                && at == rows.len()
+            {
+                asked = name_box(ui, new, depth, width);
+            }
         });
+    app.new_file = new_file;
 
+    match asked {
+        Some(Asked::Create) => app.create_new_file(),
+        Some(Asked::Leave) => app.new_file = None,
+        None => {}
+    }
     match click {
+        Some(Click::NewFileIn(dir)) => app.new_file_in(dir),
         Some(Click::Toggle(path)) => {
             if let Some(folder) = app.folder.as_mut() {
                 folder.toggle(&path);
@@ -241,6 +297,80 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
         Some(Click::Open(path)) => app.open_file(&path),
         None => {}
     }
+}
+
+/// What the user did in the name box.
+enum Asked {
+    Create,
+    /// Clicked somewhere else.
+    Leave,
+}
+
+/// The box for naming a new note, as a row of the file list `depth` deep, with
+/// what is wrong with the name below it.
+fn name_box(ui: &mut Ui, new: &mut NewFile, depth: usize, width: f32) -> Option<Asked> {
+    const BOX_HEIGHT: f32 = 26.0;
+    let problem = new.failed.clone().or_else(|| new.path().err());
+    let height = BOX_HEIGHT + 4.0 + if problem.is_some() { 20.0 } else { 0.0 };
+    let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    // Its text lines up with the names above; deep down, it keeps room to type.
+    let left = (22.0 + depth as f32 * 16.0 - 8.0).min(width - 140.0);
+    let rect = Rect::from_min_max(pos2(row.left() + left, row.top() + 2.0), pos2(row.right() - 8.0, row.top() + 2.0 + BOX_HEIGHT));
+    let border = if problem.is_some() { ERROR } else { ACCENT };
+    ui.painter().rect(rect, 4, BG, Stroke::new(1.0, border), StrokeKind::Inside);
+
+    // ".md" follows the name while there is room for both.
+    let font = ui_font(13.0);
+    let hint = ui.painter().layout_no_wrap(".md".into(), font.clone(), TEXT_MUTED);
+    let room = if new.adds_extension() { hint.size().x + 8.0 } else { 0.0 };
+    let field = Rect::from_min_max(rect.min, pos2(rect.right() - room, rect.bottom()));
+    let id = egui::Id::unique("new_file_name");
+    let before = new.name.clone();
+    // A child that doesn't report back, so the rows below stay clear of the
+    // whole box (a scope would move them up to the text's bottom).
+    let response = ui.new_child(UiBuilder::new().max_rect(field.shrink2(vec2(0.0, 1.0)))).add(
+        TextEdit::singleline(&mut new.name)
+            .id(id)
+            .frame(Frame::NONE.inner_margin(Margin { left: 7, right: 3, top: 4, bottom: 4 }))
+            .font(font.clone())
+            .text_color(TEXT)
+            .desired_width(field.width()),
+    );
+    if new.name != before {
+        new.failed = None;
+    }
+    if room > 0.0 {
+        let typed = ui.painter().layout_no_wrap(new.name.clone(), font, TEXT).size();
+        let x = (rect.left() + 7.0 + typed.x + 2.0).min(field.right());
+        ui.painter().galley(pos2(x, rect.center().y - hint.size().y / 2.0), hint, TEXT_MUTED);
+    }
+    if let Some(problem) = &problem {
+        ui.painter().with_clip_rect(row.intersect(ui.clip_rect())).text(
+            pos2(rect.left() + 2.0, rect.bottom() + 11.0),
+            Align2::LEFT_CENTER,
+            problem,
+            ui_font(11.0),
+            ERROR,
+        );
+    }
+
+    if new.focus {
+        new.focus = false;
+        response.request_focus();
+        ui.scroll_to_rect(row, None);
+        return None;
+    }
+    if !response.lost_focus() {
+        return None;
+    }
+    // Enter is used up here: the editor, drawn next with the focus, would
+    // start the new note with an empty line.
+    let enter = ui.input_mut(|i| {
+        let before = i.events.len();
+        i.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, .. }));
+        i.events.len() != before
+    });
+    Some(if enter { Asked::Create } else { Asked::Leave })
 }
 
 /// The Outline tab (design 7a/7b): headings nested by level, collapsible,
@@ -384,6 +514,46 @@ mod tests {
         }
         let left = central_left.unwrap();
         assert!((left - 165.0).abs() < 1.0, "the editor starts at {left}, not at the sidebar's edge");
+    }
+
+    /// Enter asks for the note and isn't seen by the editor (the bug: the new
+    /// note started with an empty line), and what is wrong with a name has
+    /// room above the next row.
+    #[test]
+    fn the_name_box_uses_up_enter_and_makes_room_for_a_problem() {
+        let ctx = egui::Context::default();
+        let mut new = NewFile::new(std::env::temp_dir());
+        let frame = |new: &mut NewFile, events: Vec<egui::Event>| {
+            let mut seen = None;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(240.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let top = ui.cursor().top();
+                let asked = name_box(ui, new, 1, 240.0);
+                let enter_left = ui.input(|i| i.key_pressed(Key::Enter) || !i.events.is_empty());
+                seen = Some((asked, ui.cursor().top() - top, enter_left));
+            });
+            output.textures_delta.clear();
+            seen.unwrap()
+        };
+        frame(&mut new, Vec::new());
+        assert_eq!(frame(&mut new, vec![egui::Event::Text("a/b".into())]).1, 30.0);
+        assert_eq!(new.name, "a/b");
+        assert_eq!(frame(&mut new, Vec::new()).1, 50.0);
+        let enter = egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (asked, _, enter_left) = frame(&mut new, vec![enter]);
+        assert!(matches!(asked, Some(Asked::Create)));
+        assert!(!enter_left);
     }
 
     #[test]

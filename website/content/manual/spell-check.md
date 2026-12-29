@@ -21,6 +21,14 @@ English (US) is built in. Other languages come from the Hunspell dictionaries on
 sudo dnf install hunspell-de
 ```
 
+{{% deb %}}
+On Debian, Ubuntu and Linux Mint:
+
+```sh
+sudo apt install hunspell-de-de
+```
+{{% /deb %}}
+
 Then open **Settings** with <kbd>Ctrl+,</kbd> and pick the language. You can turn spell check off there too.
 
 ![Changing the language, and turning spell check off](/gifs/28-spell-check-options.gif)

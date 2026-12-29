@@ -300,7 +300,7 @@ fn welcome(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
     painter.text(
         pos2(cx, top + 202.0),
         Align2::CENTER_CENTER,
-        "Ctrl+O opens a folder · Ctrl+Shift+O opens a file",
+        "Ctrl+O opens a folder · Ctrl+Shift+O opens a file · Ctrl+N makes a new one",
         ui_font(11.0),
         TEXT_MUTED,
     );

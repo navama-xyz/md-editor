@@ -1,6 +1,6 @@
 +++
 title = "Build from source"
-description = "Compile md-editor yourself, or make the package."
+description = "Compile md-editor yourself, or make the packages."
 weight = 170
 [params]
 group = "Look up"
@@ -23,15 +23,15 @@ cargo build --release
 
 The app is then `target/release/md-editor`.
 
-## The .rpm
+## The .rpm and the .deb
 
 This needs only Podman or Docker, no Rust. It uses ready-made build containers:
 
 ```sh
-scripts/build-rpm.sh
+scripts/build-packages.sh all
 ```
 
-The package is then in `dist/`. Both take their version number from `Cargo.toml`.
+The packages are then in `dist/`. For only one of them, write `rpm` or `deb` instead of `all`. The app and the packages take their version number from `Cargo.toml`.
 
 ## Test it with an AI agent
 

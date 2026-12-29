@@ -11,6 +11,7 @@ pub mod settings_window;
 pub mod sidebar;
 pub mod spell_menu;
 pub mod status_bar;
+pub mod text_layout;
 pub mod top_bar;
 pub mod workspace;
 

@@ -4,6 +4,7 @@
 //! from the last time they were drawn (or an estimate), so long files stay fast.
 
 use std::collections::HashSet;
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +33,8 @@ pub struct PreviewState {
     key: Option<(PathBuf, u64)>,
     doc: Arc<Doc>,
     heights: Vec<Option<f32>>,
+    /// A hash of every item, to see which ones an edit changed.
+    hashes: Vec<u64>,
     width: f32,
     /// A revision seen but not parsed yet (large files), and since when.
     waiting: Option<(u64, Instant)>,
@@ -52,6 +55,7 @@ impl Default for PreviewState {
             key: None,
             doc: Arc::new(Doc::default()),
             heights: Vec::new(),
+            hashes: Vec::new(),
             width: 0.0,
             waiting: None,
             scroll_to: None,
@@ -64,7 +68,7 @@ impl Default for PreviewState {
 }
 
 /// One drawable entry: a top-level block, the footnote rule, or a footnote.
-#[derive(PartialEq)]
+#[derive(Hash)]
 enum Item<'a> {
     Block(&'a Block),
     FootnoteRule,
@@ -118,19 +122,24 @@ impl PreviewState {
             }
         }
 
+        // Freed first, so the new one takes its place in memory. Next to the old
+        // one, a big note would leave more holes with every edit.
+        self.doc = Arc::default();
         let new = markdown::parse(&doc.text);
-        let mut heights = vec![None; new.item_count()];
+        let hasher = BuildHasherDefault::<DefaultHasher>::default();
+        let hashes: Vec<u64> = (0..new.item_count()).map(|i| hasher.hash_one(item(&new, i))).collect();
+        let mut heights = vec![None; hashes.len()];
         if same_file {
             // Keep measured heights of items that did not change.
-            let old = &self.doc;
-            for (i, h) in heights.iter_mut().enumerate().take(old.item_count()) {
-                if item(old, i) == item(&new, i) {
+            for (i, h) in heights.iter_mut().enumerate().take(self.hashes.len()) {
+                if self.hashes[i] == hashes[i] {
                     *h = self.heights[i];
                 }
             }
         }
         self.doc = Arc::new(new);
         self.heights = heights;
+        self.hashes = hashes;
         self.key = Some(key);
     }
 

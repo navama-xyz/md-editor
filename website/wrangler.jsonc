@@ -5,6 +5,8 @@
   "name": "md-editor",
   "main": "./worker.js",
   "compatibility_date": "2026-12-01",
+  // `npx wrangler preview`, which builds the other branches, needs this block.
+  "previews": {},
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

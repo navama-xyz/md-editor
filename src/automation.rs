@@ -9,7 +9,7 @@
 //! | `state.get` | – | folder, file, text, cursor, selection, view, sidebar, find bar, unsaved files, settings, window size |
 //! | `commands.list` | – | every command: id, what it does, its params |
 //! | `command.run` | `{id, params}` | runs one (the same actions as menu items, buttons and shortcuts) |
-//! | `input.send` | `{events: [...]}` | simulated pointer and keyboard input; answered once it is all delivered |
+//! | `input.send` | `{events: [...]}` | simulated pointer and keyboard input; answered once the app has handled all of it |
 //! | `screenshot` | – | `{png (base64), width, height}` of the window |
 //! | `layout.get` | – | `{part: {x, y, width, height}}` of the main parts, as of the last frame |
 //! | `status.set` | `{connected?, recording?}` | the MCP badge (FR-44): shown while connected, hidden while recording |
@@ -55,10 +55,12 @@ pub struct Automation {
     pub recording: bool,
     /// Simulated input, one batch of events per frame.
     input: VecDeque<Vec<Event>>,
-    /// `input.send` requests answered once their input is delivered.
+    /// `input.send` requests answered once their input is handled.
     input_replies: Vec<(usize, Request)>,
     /// How many input batches have been delivered so far.
     delivered: usize,
+    /// How many of them the app has handled: those of finished frames.
+    handled: usize,
     queued: usize,
     /// Where the simulated pointer is, and where and when it last pressed
     /// (drawn while recording, FR-45).
@@ -149,6 +151,7 @@ impl Automation {
             input: VecDeque::new(),
             input_replies: Vec::new(),
             delivered: 0,
+            handled: 0,
             queued: 0,
             pointer: None,
             pressed: None,
@@ -198,9 +201,22 @@ impl Automation {
         }
     }
 
-    /// While recording, after the frame is drawn: draws the agent's pointer
-    /// and its click ring on top (design 20f) and captures the window.
+    /// The `input.send` requests to answer now. A batch reaches the app in the
+    /// same frame `next_input` returns it, but is only handled later in that
+    /// frame; an answer before that lets the agent read the state from before
+    /// its input.
+    fn handled_requests(&mut self) -> Vec<Request> {
+        let handled = self.handled;
+        let (done, waiting) = std::mem::take(&mut self.input_replies).into_iter().partition(|(until, _)| *until <= handled);
+        self.input_replies = waiting;
+        done.into_iter().map(|(_, request)| request).collect()
+    }
+
+    /// At the end of a frame: its input is handled now. While recording, also
+    /// draws the agent's pointer and its click ring on top (design 20f) and
+    /// captures the window.
     pub fn after_frame(&mut self, ctx: &egui::Context) {
+        self.handled = self.delivered;
         let Some(recorder) = &self.recorder else {
             return;
         };
@@ -231,15 +247,11 @@ impl MdEditorApp {
         let Some(automation) = self.automation.as_mut() else {
             return;
         };
-        // Input delivered in earlier frames: answer the requests that sent it.
-        let delivered = automation.delivered;
-        let (done, waiting) =
-            std::mem::take(&mut automation.input_replies).into_iter().partition(|(until, _)| *until <= delivered);
-        automation.input_replies = waiting;
-        for (_, request) in done {
+        // Input handled in earlier frames: answer the requests that sent it.
+        for request in automation.handled_requests() {
             request.respond(Ok(json!({ "delivered": true })));
         }
-        if !automation.input.is_empty() {
+        if !automation.input.is_empty() || !automation.input_replies.is_empty() {
             ctx.request_repaint_after(FRAME);
         }
         for request in automation.bridge.take() {
@@ -776,6 +788,46 @@ mod tests {
         assert!(automation.badge());
         automation.recording = true;
         assert!(!automation.badge(), "hidden while recording");
+        automation.stop();
+    }
+
+    /// An agent that reads the text right after a click must get the text the
+    /// click made, so the click is answered after the frame that handles it (#36).
+    #[test]
+    fn input_is_answered_after_the_frame_that_handles_it() {
+        let ctx = egui::Context::default();
+        let mut automation = Automation::start(&crate::plugins::tests::test_plugin(), "test", &ctx).unwrap();
+        // Any request of the plugin's will do: its first one.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let request = loop {
+            if let Some(request) = automation.bridge.take().pop() {
+                break request;
+            }
+            assert!(Instant::now() < deadline, "the test plugin asked nothing");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let batches = input_batches(&json!({ "events": [{ "type": "click", "x": 10, "y": 20 }] })).unwrap();
+        automation.queued += batches.len();
+        automation.input_replies.push((automation.queued, request));
+        automation.input.extend(batches);
+        for _ in 0..3 {
+            assert!(automation.next_input(0.0).is_some());
+            assert!(automation.handled_requests().is_empty(), "answered before the app handled it");
+            automation.after_frame(&ctx);
+        }
+        let done = automation.handled_requests();
+        assert_eq!(done.len(), 1);
+        for request in done {
+            request.respond(Ok(Value::Null));
+        }
+        // The plugin's next request, so that it can stop.
+        while Instant::now() < deadline {
+            if let Some(request) = automation.bridge.take().pop() {
+                request.respond(Ok(Value::Null));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         automation.stop();
     }
 

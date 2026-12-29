@@ -32,6 +32,8 @@ All notable changes to md-editor are listed here. The format follows
   all; before, it did nothing.
 - "Exported to …", "Replaced … matches" and "Saved pasted image as …" leave the
   status bar after 10 seconds, and the save state shows again. Errors stay.
+- An AI agent's click or key press is answered after md-editor has handled it;
+  before, an agent that read the text right away could get the old text.
 - `scripts/ai-test-env.sh`: the virtual display starts with the default
   settings, and the script stops with an error if it doesn't start. It runs in
   a D-Bus session of its own, so stopping it no longer switches off the

@@ -311,7 +311,7 @@ impl MdEditorApp {
         }
     }
 
-    /// New file (Ctrl+N, the ☰ menu, the + next to the tabs): opens the name
+    /// New file (Ctrl+N, the ☰ menu): opens the name
     /// box in the folder of the open note. With no folder open, the system's
     /// save dialog asks where the note goes.
     pub fn new_file(&mut self, ctx: &egui::Context) {
@@ -328,7 +328,7 @@ impl MdEditorApp {
         self.new_file_in(dir);
     }
 
-    /// Opens the name box for a new note in `dir` (the + on a folder's row).
+    /// Opens the name box for a new note in `dir`.
     pub fn new_file_in(&mut self, dir: PathBuf) {
         let Some(tree) = &mut self.folder else {
             return;

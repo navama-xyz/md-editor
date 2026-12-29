@@ -519,7 +519,30 @@ def new_files(e, notes, n):
         picture.unlink()
 
 
-GROUPS = [files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files]
+def naming(e, notes, n):
+    """New files made with Ctrl+N, names that are taken, and changing one's mind."""
+    e.open(notes / "docs/guide.md")
+    for i in range(5):
+        path = notes / f"docs/made-{n}-{i}.md"
+        e.key("N", ctrl=True)
+        e.type("guide")  # taken: Enter does nothing
+        e.key("Enter")
+        e.key("A", ctrl=True)
+        e.type(path.stem)
+        e.key("Enter")
+        e.wait(200)
+        e.expect(e.state()["file"] == str(path) and e.text() == "", f"{path.name} wasn't made")
+        e.type("# Made")
+        e.key("N", ctrl=True)
+        e.type("never")
+        e.key("Escape")
+        e.run("file.save")
+        e.open(notes / "docs/guide.md")
+        path.unlink()
+    e.open(notes / "README.md")
+
+
+GROUPS = [files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files, naming]
 
 
 def rest(e, notes):

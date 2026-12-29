@@ -24,7 +24,6 @@ const TABS_HEIGHT: f32 = 37.0;
 enum Click {
     Toggle(PathBuf),
     Open(PathBuf),
-    NewFileIn(PathBuf),
 }
 
 pub fn show(ui: &mut Ui, app: &mut MdEditorApp) {
@@ -136,28 +135,7 @@ fn tabs(ui: &mut Ui, app: &mut MdEditorApp, rect: Rect) {
         }
         x += width + 20.0;
     }
-    let button = Rect::from_center_size(pos2(rect.right() - 20.0, rect.top() + 20.0), vec2(24.0, 24.0));
-    app.mark("new_file_button", button);
-    if plus_button(ui, button, "new_file", "New file (Ctrl+N)") {
-        app.new_file(ui.ctx());
-    }
     painter.hline(rect.x_range(), rect.top() + TABS_HEIGHT - 0.5, Stroke::new(1.0, BORDER));
-}
-
-/// A + in `rect`; true when clicked.
-fn plus_button(ui: &Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, tip: &str) -> bool {
-    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click()).on_hover_text(tip);
-    let color = if response.hovered() {
-        ui.painter().rect_filled(rect, 5, BORDER);
-        TEXT
-    } else {
-        TEXT_DIM
-    };
-    let c = rect.center();
-    for arm in [vec2(5.0, 0.0), vec2(0.0, 5.0)] {
-        ui.painter().line_segment([c - arm, c + arm], Stroke::new(1.5, color));
-    }
-    response.clicked()
 }
 
 /// Draws tab labels with 1px letter spacing.
@@ -219,7 +197,7 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                 if active {
                     painter.rect_filled(rect, 0, ROW_ACTIVE);
                     painter.rect_filled(Rect::from_min_size(rect.min, vec2(2.0, ROW_HEIGHT)), 0, ACCENT);
-                } else if response.contains_pointer() {
+                } else if response.hovered() {
                     painter.rect_filled(rect, 0, ACTIVE_LINE);
                 }
                 if let Some(strength) = flash_strength(app.flash_row.as_ref(), &entry.path) {
@@ -252,14 +230,6 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
                     painter.circle_filled(pos2(rect.right() - 18.0, mid_y), 3.5, ACCENT);
                 }
 
-                // A folder under the pointer has a + for a new note in it.
-                if entry.is_dir && response.contains_pointer() {
-                    let button = Rect::from_center_size(pos2(rect.right() - 19.0, mid_y), vec2(22.0, 22.0));
-                    if plus_button(ui, button, ("new_file_in", &entry.path), &format!("New file in {}", entry.name)) {
-                        click = Some(Click::NewFileIn(entry.path.clone()));
-                    }
-                }
-
                 // Long names are cut at the row's edge; show them in full on hover.
                 let response = if truncated {
                     response.on_hover_text_at_pointer(entry.name.as_str())
@@ -288,7 +258,6 @@ fn files(ui: &mut Ui, app: &mut MdEditorApp, body: Rect) {
         None => {}
     }
     match click {
-        Some(Click::NewFileIn(dir)) => app.new_file_in(dir),
         Some(Click::Toggle(path)) => {
             if let Some(folder) = app.folder.as_mut() {
                 folder.toggle(&path);

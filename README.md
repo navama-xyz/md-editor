@@ -10,7 +10,7 @@
   <img src="design/icon/navama-xyz-lockup-readme.svg" width="260" alt="NAVAMA.xyz">
 </p>
 
-![Editor and live preview, scrolled in sync](docs/screenshot.png)
+![md-editor in action: live preview, synced scrolling, find and replace, layouts and DOCX export](docs/images/promo-short.gif)
 
 ## Install
 
@@ -46,26 +46,113 @@ The app also keeps your own files, which `sudo dnf remove md-editor` leaves:
 
 ## Features
 
+**Live preview**: the page updates while you type.
+
+![Live preview](docs/images/md-editor-usage-gifs/02-live-preview.gif)
+
+**Folders**: browse and open your notes in the sidebar.
+
+![Files and folders](docs/images/md-editor-usage-gifs/01-files-and-folders.gif)
+
 **Find and replace**, with regular expressions.
 
-![Find and replace](docs/images/find-replace.png)
+![Replace with a regular expression](docs/images/md-editor-usage-gifs/11-replace-with-regex.gif)
 
-**Open folders, recent files, export to DOCX** from the ☰ menu.
+**Export to DOCX** from the ☰ menu, in A4 or US Letter.
 
-![The ☰ menu](docs/images/menu.png)
+![Export to DOCX](docs/images/md-editor-usage-gifs/15-export-docx.gif)
 
 **Settings**: fonts, word wrap, spell check.
 
-![Settings](docs/images/settings.png)
+![Settings](docs/images/md-editor-usage-gifs/13-settings.gif)
 
-Also: outline, spell check, autosave, images in the preview, GitHub Flavored
-Markdown, and a layout you can change: drag the sidebar's edge to resize or
-hide it, and pick Split, Editor or Preview at the right of the path bar.
+More, step by step:
+
+<details>
+<summary>Writing: formatting, lists, images, spell check</summary>
+
+**GitHub Flavored Markdown**: tables, task lists, strikethrough, code and footnotes.
+
+![GitHub Flavored Markdown](docs/images/md-editor-usage-gifs/26-github-flavored-markdown.gif)
+
+**Format** the selected text with the toolbar or a shortcut.
+
+![Formatting](docs/images/md-editor-usage-gifs/03-formatting.gif)
+
+**Lists** continue when you press Enter; Tab and Shift+Tab change the level.
+
+![Lists](docs/images/md-editor-usage-gifs/04-lists.gif)
+
+**Paste an image** with Ctrl+V: it is saved in the `assets` folder next to your file.
+
+![Pasting an image](docs/images/md-editor-usage-gifs/06-images.gif)
+
+**Images from the web** show in the preview too.
+
+![Images from the web](docs/images/md-editor-usage-gifs/27-web-images.gif)
+
+**Spell check**: right-click an underlined word for suggestions, or add it to your dictionary.
+
+![Spell check](docs/images/md-editor-usage-gifs/12-spell-check.gif)
+
+**Spell check language**: change it, or turn spell check off, in Settings.
+
+![Spell check settings](docs/images/md-editor-usage-gifs/28-spell-check-options.gif)
+
+</details>
+
+<details>
+<summary>Files: open, save, pick up where you left off</summary>
+
+**Open a folder or a file** from the ☰ menu.
+
+![Opening a folder and a file](docs/images/md-editor-usage-gifs/29-open-folder-and-file.gif)
+
+**Save** with Ctrl+S.
+
+![Saving](docs/images/md-editor-usage-gifs/20-save.gif)
+
+**Autosave**, and automatic reload when another program changes the file.
+
+![Autosave and reload](docs/images/md-editor-usage-gifs/14-autosave-and-reload.gif)
+
+**Your last session** comes back when you open md-editor again.
+
+![Session restore](docs/images/md-editor-usage-gifs/17-session-restore.gif)
+
+</details>
+
+<details>
+<summary>Getting around: outline, links, find, layout</summary>
+
+**Outline**: click a heading to jump to it.
+
+![Outline](docs/images/md-editor-usage-gifs/07-outline.gif)
+
+**Synced scrolling**: the editor and the preview move together.
+
+![Synced scrolling](docs/images/md-editor-usage-gifs/08-scroll-sync.gif)
+
+**Links and footnotes** work in the preview, also links to your other notes.
+
+![Links and footnotes](docs/images/md-editor-usage-gifs/05-links-and-footnotes.gif)
+
+**Find** with Ctrl+F; Enter goes to the next match.
+
+![Find](docs/images/md-editor-usage-gifs/10-find.gif)
+
+**Layout**: pick Split, Editor or Preview, and drag the sidebar's edge to resize or hide it.
+
+![Views and sidebar](docs/images/md-editor-usage-gifs/09-views-and-sidebar.gif)
+
+</details>
 
 ## Plugins and AI agents
 
 ☰ menu → **Plugins…** installs plugins: a plugin is a single `.so` file, and
 md-editor shows what it is before installing it.
+
+![Installing and removing a plugin](docs/images/md-editor-usage-gifs/16-plugins.gif)
 
 The **MCP server plugin** lets AI agents drive md-editor through the
 [Model Context Protocol](https://modelcontextprotocol.io): read what's open,
@@ -82,6 +169,17 @@ servers:
 
 The agent starts md-editor itself; it closes when the agent is done. While an
 agent is connected, the status bar shows an **MCP** badge.
+
+![An AI agent writing a note over MCP](docs/images/md-editor-usage-gifs/18-mcp-agent.gif)
+
+<details>
+<summary>More of what an agent can do</summary>
+
+Type, drag, scroll and take screenshots.
+
+![MCP tools in use](docs/images/md-editor-usage-gifs/30-mcp-tools.gif)
+
+</details>
 
 md-editor answers the agent only while its window can draw, so a locked
 screen pauses it. To let an agent work unattended, give md-editor a virtual

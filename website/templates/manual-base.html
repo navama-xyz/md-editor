@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="band slim"><div class="in">{% include "nav.html" %}</div></header>
+<div class="band"><div class="in lay">
+<nav class="side" id="side" aria-label="Manual"><input id="q" type="search" placeholder="Filter pages" aria-label="Filter the manual's pages"><div id="list">{% include "manual-list.html" %}</div><p id="none" hidden>No page has that name.</p></nav>
+<article id="main"><details class="m"><summary>Manual pages</summary><div class="side">{% include "manual-list.html" %}</div></details>
+{% block article %}{% endblock article %}</article>
+{% block toc %}{% endblock toc %}
+</div></div>
+<script src="/manual.js"></script>
+{% endblock body %}

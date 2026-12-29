@@ -6,6 +6,12 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-29
+
+New files from inside the app, a package for Debian and Ubuntu, and a website:
+<https://mde.navama.xyz>. Works with the MCP plugin 0.1.1
+([md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases/tag/v0.1.1)).
+
 ### Added
 
 - New file: press Ctrl+N, click **+** next to the sidebar's tabs or on a folder,
@@ -14,6 +20,13 @@ All notable changes to md-editor are listed here. The format follows
 - A `.deb` package for Debian 12, Ubuntu 22.04, Linux Mint 21 and later.
   `scripts/build-deb.sh` builds it, and `scripts/build-packages.sh all` builds
   both packages from the same binary.
+- A website with the manual, the plugins and a promo video. Its source is in
+  `website/`.
+
+### Changed
+
+- The README is now a banner that links to the website, where the install steps
+  and the manual are.
 
 ## [0.1.3] - 2026-12-29
 

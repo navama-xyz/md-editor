@@ -13,6 +13,8 @@ All notable changes to md-editor are listed here. The format follows
 
 ### Fixed
 
+- The editor and the preview stay at the same place in a big note. Before, they
+  drifted apart the further you scrolled.
 - A link with a "%" right before some letters, such as `[x](%aé)`, no longer
   crashes md-editor when it is clicked.
 - Clicking a folder in the file list marks it, and takes the mark off the note

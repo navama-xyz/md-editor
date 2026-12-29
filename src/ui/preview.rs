@@ -143,24 +143,19 @@ impl PreviewState {
         self.key = Some(key);
     }
 
-    /// Content y of an item, from measured heights or estimates.
+    /// Content y of an item, from measured heights or estimates. The gap
+    /// counts after every item, drawn or not.
     fn item_top(&self, index: usize) -> f32 {
-        let mut y = PAD_TOP;
-        for i in 0..index.min(self.heights.len()) {
-            y += self.heights[i].unwrap_or_else(|| estimate(&item(&self.doc, i))) + ITEM_GAP;
-        }
-        y
+        self.tops().nth(index).unwrap_or(PAD_TOP)
     }
 
-    /// Content y of every top-level block (footnotes excluded).
-    fn block_tops(&self) -> Vec<f32> {
-        let mut y = PAD_TOP;
-        let mut tops = Vec::with_capacity(self.doc.blocks.len());
-        for i in 0..self.doc.blocks.len() {
-            tops.push(y);
-            y += self.heights[i].unwrap_or_else(|| estimate(&item(&self.doc, i))) + ITEM_GAP;
-        }
-        tops
+    /// Content y of every item.
+    fn tops(&self) -> impl Iterator<Item = f32> {
+        self.heights.iter().enumerate().scan(f64::from(PAD_TOP), |y, (i, height)| {
+            let top = *y as f32;
+            *y += f64::from(height.unwrap_or_else(|| estimate(&item(&self.doc, i))) + ITEM_GAP);
+            Some(top)
+        })
     }
 
     fn anchor_index(&self, anchor: &str) -> Option<usize> {
@@ -297,7 +292,6 @@ pub fn show(
 
     let doc = state.doc.clone();
     let output = scroll.show_viewport(&mut child, |ui, viewport| {
-        let content_top = ui.min_rect().top();
         Frame::new()
             .inner_margin(Margin { left: 32, right: 32, top: PAD_TOP as i8, bottom: 40 })
             .show(ui, |ui| {
@@ -318,23 +312,38 @@ pub fn show(
                     images: &mut state.images,
                     clicked: &mut clicked,
                 };
+                // Added up as f64: over thousands of items f32 is off by pages.
+                let mut y = f64::from(PAD_TOP);
+                // Room for the items since the last drawn one.
+                let mut skipped = 0.0;
                 for (i, height) in state.heights.iter_mut().enumerate() {
                     let entry = item(&doc, i);
-                    let y = ui.cursor().top() - content_top;
                     let h = height.unwrap_or_else(|| estimate(&entry));
+                    let top = y as f32;
                     let visible = i < measure_until
-                        || (y + h >= viewport.top() - OVERSCAN && y <= viewport.bottom() + OVERSCAN);
+                        || (top + h >= viewport.top() - OVERSCAN && top <= viewport.bottom() + OVERSCAN);
                     if !visible {
-                        ui.add_space(h);
+                        skipped += f64::from(h + ITEM_GAP);
+                        y += f64::from(h + ITEM_GAP);
                         continue;
+                    }
+                    if skipped > 0.0 {
+                        ui.add_space(skipped as f32);
+                        skipped = 0.0;
                     }
                     let top = ui.cursor().top();
                     ui.scope(|ui| draw_item(ui, &mut ctx, &entry));
-                    *height = Some(ui.min_rect().bottom() - top);
+                    let h = ui.min_rect().bottom() - top;
+                    *height = Some(h);
+                    y += f64::from(h + ITEM_GAP);
+                }
+                if skipped > 0.0 {
+                    // No gap after the last item.
+                    ui.add_space(skipped as f32 - ITEM_GAP);
                 }
             });
     });
-    let blocks = doc.block_lines.iter().copied().zip(state.block_tops()).collect();
+    let blocks = doc.block_lines.iter().copied().zip(state.tops()).collect();
     PreviewView {
         clicked,
         scroll: PaneScroll {
@@ -825,10 +834,8 @@ fn footnote(ui: &mut Ui, ctx: &mut Ctx, f: &Footnote) {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui;
-
-    use super::{PreviewState, show};
-    use crate::document::{Document, tests::temp_dir};
+    use super::*;
+    use crate::document::tests::temp_dir;
 
     /// Opening file after file must not pile up their images (issue #32), but
     /// the open file's images stay loaded, also when it is edited.
@@ -897,5 +904,33 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(size, Some(egui::vec2(1280.0, 800.0)));
+    }
+
+    /// Scroll sync takes the blocks' places from the preview, so they have to be
+    /// where the blocks are drawn, also with thousands of blocks that aren't
+    /// drawn (FR-02).
+    #[test]
+    fn blocks_are_where_the_preview_says() {
+        let path = temp_dir().join("places.md");
+        let text: String = (0..11_000).map(|i| format!("## Part {i}\n\nSome words.\n\n- item\n\n")).collect();
+        std::fs::write(&path, text).unwrap();
+        let doc = Document::open(&path).unwrap();
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut state = PreviewState { text_size: BODY_SIZE, ..Default::default() };
+        for offset in [None, Some(400_000.0), None, Some(1_200_000.0), None, Some(0.0), None] {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 700.0))),
+                ..Default::default()
+            };
+            let mut view = None;
+            let mut output = ctx.run_ui(raw, |ui| view = Some(show(ui, ui.max_rect(), &mut state, &doc, offset)));
+            output.textures_delta.clear();
+            let view = view.unwrap();
+            let last = state.doc.item_count() - 1;
+            let height = state.heights[last].unwrap_or_else(|| estimate(&item(&state.doc, last)));
+            let end = view.blocks[last].1 + height + 40.0;
+            assert!((end - view.content_end).abs() < 1.0, "the last block ends at {end}, the text at {}", view.content_end);
+        }
     }
 }

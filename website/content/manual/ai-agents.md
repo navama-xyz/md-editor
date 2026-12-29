@@ -2,7 +2,7 @@
 title = "AI agents (MCP)"
 description = "Let an AI agent open, write and check notes in md-editor."
 weight = 130
-[extra]
+[params]
 group = "Go further"
 +++
 
@@ -12,8 +12,8 @@ With the MCP server plugin, an AI agent can use md-editor through the [Model Con
 
 ## Set it up
 
-1. Download the **MCP server** plugin from the [Plugins page](@/plugins.md).
-2. [Install it](@/manual/plugins.md) in md-editor.
+1. Download the **MCP server** plugin from the [Plugins page](../plugins.md).
+2. [Install it](plugins.md) in md-editor.
 3. Add md-editor to your agent's MCP servers:
 
 ```json

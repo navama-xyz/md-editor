@@ -2,7 +2,7 @@
 title = "Files and folders"
 description = "Browse, save and reload files, and pick up where you left off."
 weight = 30
-[extra]
+[params]
 group = "Start"
 +++
 

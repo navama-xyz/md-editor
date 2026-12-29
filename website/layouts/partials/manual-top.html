@@ -1,0 +1,6 @@
+<header class="band slim"><div class="in">{{ partial "nav.html" . }}</div></header>
+<div class="band"><div class="in lay">
+<nav class="side" id="side" aria-label="Manual"><input id="q" type="search" placeholder="Filter pages" aria-label="Filter the manual's pages"><div id="list">{{ partial "manual-list.html" . }}</div><p id="none" hidden>No page has that name.</p></nav>
+<article id="main"><details class="m"><summary>Manual pages</summary><div class="side">{{ partial "manual-list.html" . }}</div></details>
+<h1>{{ .Title }}</h1>
+{{ .Content }}

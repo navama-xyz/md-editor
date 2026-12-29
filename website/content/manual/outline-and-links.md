@@ -2,7 +2,7 @@
 title = "Outline and links"
 description = "Jump around a long file, and between your notes."
 weight = 70
-[extra]
+[params]
 group = "Write"
 +++
 

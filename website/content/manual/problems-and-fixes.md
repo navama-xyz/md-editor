@@ -2,7 +2,7 @@
 title = "Problems and fixes"
 description = "What to do when something does not work."
 weight = 160
-[extra]
+[params]
 group = "Look up"
 +++
 
@@ -25,11 +25,11 @@ If `settings.toml` has a mistake in it, md-editor uses the defaults and says so 
 
 ## “The MCP plugin is not installed”
 
-`md-editor --mcp` needs the [MCP server plugin](@/manual/ai-agents.md). [Download it](@/plugins.md), then install it from **☰ menu → Plugins…**.
+`md-editor --mcp` needs the [MCP server plugin](ai-agents.md). [Download it](../plugins.md), then install it from **☰ menu → Plugins…**.
 
 ## An agent stopped answering
 
-Your screen is probably locked. See [Let it work while you are away](@/manual/ai-agents.md#let-it-work-while-you-are-away).
+Your screen is probably locked. See [Let it work while you are away](ai-agents.md#let-it-work-while-you-are-away).
 
 ## Something else
 

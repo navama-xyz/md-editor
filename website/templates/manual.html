@@ -1,5 +1,0 @@
-{% extends "manual-base.html" %}
-{% block title %}md-editor manual{% endblock title %}
-{% block article %}<h1>{{ section.title }}</h1>
-{{ section.content | safe }}
-<ul class="pages">{% for p in section.pages %}<li><a href="{{ p.path }}">{{ p.title }}</a><span>{{ p.description }}</span></li>{% endfor %}</ul>{% endblock article %}

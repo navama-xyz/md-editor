@@ -1,0 +1,1 @@
+{{ $here := . }}{{ $group := "" }}{{ range (site.GetPage "/manual").RegularPages.ByWeight }}{{ if ne .Params.group $group }}{{ $group = .Params.group }}<b>{{ $group }}</b>{{ end }}<a href="{{ .RelPermalink }}"{{ if eq . $here }} aria-current="page"{{ end }}>{{ .Title }}</a>{{ end }}

@@ -2,7 +2,7 @@
 title = "Export to DOCX"
 description = "Turn a note into a document for Word or LibreOffice."
 weight = 110
-[extra]
+[params]
 group = "Go further"
 +++
 

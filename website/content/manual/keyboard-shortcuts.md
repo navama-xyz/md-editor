@@ -2,7 +2,7 @@
 title = "Keyboard shortcuts"
 description = "Every shortcut on one page."
 weight = 140
-[extra]
+[params]
 group = "Look up"
 +++
 

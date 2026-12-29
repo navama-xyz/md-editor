@@ -2,7 +2,7 @@
 title = "Images"
 description = "Paste pictures, and show pictures from your folder or the web."
 weight = 50
-[extra]
+[params]
 group = "Write"
 +++
 

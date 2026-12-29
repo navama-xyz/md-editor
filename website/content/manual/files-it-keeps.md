@@ -2,7 +2,7 @@
 title = "Files it keeps"
 description = "What md-editor installs, and where it keeps your settings."
 weight = 150
-[extra]
+[params]
 group = "Look up"
 +++
 

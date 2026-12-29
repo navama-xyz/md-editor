@@ -1,0 +1,5 @@
+{{ define "title" }}md-editor manual{{ end }}
+{{ define "main" }}{{ partial "manual-top.html" . }}
+<ul class="pages">{{ range .RegularPages.ByWeight }}<li><a href="{{ .RelPermalink }}">{{ .Title }}</a><span>{{ .Description }}</span></li>{{ end }}</ul></article>
+</div></div>
+<script src="/manual.js"></script>{{ end }}

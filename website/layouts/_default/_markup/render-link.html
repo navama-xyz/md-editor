@@ -1,0 +1,9 @@
+{{- /* Links between pages are written as links to their files, such as install.md or ../plugins.md. */ -}}
+{{- $url := .Destination -}}
+{{- $u := urls.Parse .Destination -}}
+{{- if and (not $u.IsAbs) (strings.HasSuffix $u.Path ".md") -}}
+{{- with $.Page.GetPage $u.Path -}}{{- $url = .RelPermalink -}}{{- with $u.Fragment -}}{{- $url = printf "%s#%s" $url . -}}{{- end -}}
+{{- else -}}{{- errorf "%s: no page for the link %q" .Page.File.Path .Destination -}}{{- end -}}
+{{- end -}}
+<a href="{{ $url | safeURL }}">{{ .Text }}</a>
+{{- /**/ -}}

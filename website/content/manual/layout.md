@@ -2,7 +2,7 @@
 title = "Layout"
 description = "Show the editor, the preview or both, and move the sidebar."
 weight = 90
-[extra]
+[params]
 group = "Make it yours"
 +++
 

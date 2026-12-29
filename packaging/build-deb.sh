@@ -2,7 +2,8 @@
 # Packages dist/md-editor, which is already built, into
 # dist/md-editor-<version>-linux-x86_64.deb. Runs in a Debian container with
 # the repository at /src; it needs only dpkg-deb. scripts/build-deb.sh starts
-# it. The .rpm's counterpart is md-editor.spec: keep the two in step.
+# it. The package's details are in deb/control. The .rpm has all of this in
+# md-editor.spec: keep the two in step.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -60,27 +61,8 @@ chmod 0644 "$doc/copyright"
 
 mkdir "$root/DEBIAN"
 size=$(du -sk --exclude=DEBIAN "$root" | cut -f 1)
-# Most libraries are loaded at run time (dlopen), so they are listed by hand:
-# Wayland and X11 windows, keyboard layouts and OpenGL (EGL) with its drivers.
-# fontconfig lists the fonts, xdg-open opens web links, and the desktop's
-# portal shows the Open File and Open Folder windows.
-cat > "$root/DEBIAN/control" <<END
-Package: md-editor
-Version: $version
-Architecture: amd64
-Maintainer: NAVAMA.xyz
-Installed-Size: $size
-Section: editors
-Priority: optional
-Homepage: https://mde.navama.xyz
-Depends: libc6 (>= $glibc), libgcc-s1, libegl1, libgl1-mesa-dri, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, fontconfig, xdg-utils
-Recommends: xdg-desktop-portal
-Suggests: hunspell-en-us
-Description: Lightweight Markdown editor with live preview
- md-editor is a lightweight, minimal Markdown editor for Linux with a live
- preview, a folder sidebar, an outline, find and replace, spell check and
- DOCX export.
-END
+sed -e '/^#/d' -e "s/@VERSION@/$version/" -e "s/@SIZE@/$size/" -e "s/@GLIBC@/$glibc/" \
+    packaging/deb/control > "$root/DEBIAN/control"
 (cd "$root" && find usr -type f -exec md5sum {} + > DEBIAN/md5sums)
 chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 find "$root" -type d -exec chmod 0755 {} +

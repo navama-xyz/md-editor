@@ -1401,6 +1401,7 @@ dependencies = [
  "egui-plugin",
  "egui_extras",
  "image",
+ "libc",
  "md2docx",
  "memmap2",
  "notify",

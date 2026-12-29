@@ -113,6 +113,42 @@ pub fn skip_caret_undo(ctx: &egui::Context, doc: &Document) -> bool {
     true
 }
 
+/// How much text the undo steps of a closed note may hold.
+const UNDO_KEPT: usize = 4 * 1024 * 1024;
+
+/// For a note that was closed: every undo step is a copy of the whole text, so
+/// for a big note only the newest ones are kept, as many as fit in `UNDO_KEPT`
+/// (RD v0.13 NFR-17). A note that is gone from the disk keeps none.
+pub fn shorten_undo(ctx: &egui::Context, doc: &Document) {
+    let steps = if doc.path.exists() { UNDO_KEPT / doc.text.len().max(1) } else { 0 };
+    // egui keeps 100 steps, so a small note's all fit.
+    if steps >= 100 {
+        return;
+    }
+    let id = text_id(doc);
+    let Some(mut state) = TextEditState::load(ctx, id) else {
+        return;
+    };
+    let mut old = state.undoer();
+    let mut now = (state.cursor.char_range().unwrap_or_default(), doc.text.clone());
+    let mut kept: Vec<(CCursorRange, String)> = Vec::new();
+    while kept.len() < steps
+        && let Some(step) = old.undo(&now).cloned()
+    {
+        // Steps that only move the caret are left out: undo skips them anyway.
+        if step.1 != now.1 {
+            kept.push(step.clone());
+        }
+        now = step;
+    }
+    let mut undoer = egui::util::undoer::Undoer::default();
+    for step in kept.iter().rev() {
+        undoer.add_undo(step);
+    }
+    state.set_undoer(undoer);
+    state.store(ctx, id);
+}
+
 /// Puts `sel` in the text box, and the focus if it asks for it. Returns the cursor.
 fn select(ctx: &egui::Context, doc: &Document, sel: Selection) -> usize {
     let id = text_id(doc);
@@ -190,6 +226,10 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                     // A word wrapped across rows is underlined on its first row.
                     let right = if (a.center().y - b.center().y).abs() < 1.0 { b.min.x } else { a.min.x + 8.0 };
                     let offset = output.galley_pos.to_vec2();
+                    // Off screen it would only cost memory.
+                    if !ui.clip_rect().y_range().intersects((a.min.y + offset.y..=a.max.y + offset.y).into()) {
+                        continue;
+                    }
                     wavy_line(ui.painter(), a.min.x + offset.x, right + offset.x, a.max.y + offset.y - 2.0);
                 }
                 let text_bottom = output.galley_pos.y + output.galley.size().y;
@@ -366,6 +406,8 @@ fn draw_line_numbers(
     let mut tops = Vec::new();
     let painter = ui.painter();
     let right = galley_pos.x - GUTTER_GAP;
+    let clip = ui.clip_rect().y_range();
+    let visible = egui::Rangef::new(clip.min - galley_pos.y, clip.max - galley_pos.y);
     let mut line = 1;
     let mut starts_line = true;
     for row in &galley.rows {
@@ -373,13 +415,16 @@ fn draw_line_numbers(
         if starts_line {
             tops.push(rect.top());
             let active = active_y.is_some_and(|y| rect.y_range().contains(y));
-            painter.text(
-                pos2(right, galley_pos.y + rect.center().y),
-                Align2::RIGHT_CENTER,
-                line,
-                editor_font(font_size - 1.0),
-                if active { TEXT_DIM } else { LINE_NUMBER },
-            );
+            // A big note has tens of thousands of lines, few of them on screen.
+            if visible.intersects(rect.y_range()) {
+                painter.text(
+                    pos2(right, galley_pos.y + rect.center().y),
+                    Align2::RIGHT_CENTER,
+                    line,
+                    editor_font(font_size - 1.0),
+                    if active { TEXT_DIM } else { LINE_NUMBER },
+                );
+            }
             line += 1;
         }
         starts_line = row.ends_with_newline;
@@ -442,6 +487,38 @@ mod tests {
         assert!(!is_heading("####### seven"));
         assert!(!is_heading("#hashtag"));
         assert!(!is_heading("plain"));
+    }
+
+    #[test]
+    fn a_closed_big_note_keeps_its_newest_undo_steps() {
+        let ctx = egui::Context::default();
+        let path = std::env::temp_dir().join(format!("md-editor-undo-{}.md", std::process::id()));
+        let text = |n: usize| format!("{n}{}", "x".repeat(UNDO_KEPT / 3 - 10));
+        std::fs::write(&path, text(0)).unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        for n in 1..=9 {
+            replace_text(&ctx, &mut doc, text(n), (n, n));
+        }
+        // The texts undo goes back to, newest first.
+        let steps = |doc: &Document| {
+            let state = TextEditState::load(&ctx, text_id(doc)).unwrap();
+            let mut undoer = state.undoer();
+            let mut now = (state.cursor.char_range().unwrap_or_default(), doc.text.clone());
+            let mut out = Vec::new();
+            while let Some(step) = undoer.undo(&now).cloned() {
+                if step.1 != now.1 {
+                    out.push(step.1[..1].to_owned());
+                }
+                now = step;
+            }
+            out
+        };
+        assert_eq!(steps(&doc).len(), 9);
+        shorten_undo(&ctx, &doc);
+        assert_eq!(steps(&doc), ["8", "7", "6"]);
+        std::fs::remove_file(&path).unwrap();
+        shorten_undo(&ctx, &doc);
+        assert!(steps(&doc).is_empty());
     }
 
     #[test]

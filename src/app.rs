@@ -193,6 +193,9 @@ pub struct MdEditorApp {
     /// The session as last written, and since when it differs from that.
     session_written: Session,
     session_changed: Option<Instant>,
+    trimmer: crate::memory::Trimmer,
+    /// Notes closed in this frame, whose undo steps are to be cut short.
+    left: Vec<Document>,
 }
 
 impl MdEditorApp {
@@ -262,6 +265,8 @@ impl MdEditorApp {
             was_focused: true,
             session_written: session,
             session_changed: None,
+            trimmer: Default::default(),
+            left: Vec::new(),
         }
     }
 
@@ -366,7 +371,7 @@ impl MdEditorApp {
             self.pending = Some(Pending::OpenFolder(root, then_open));
             return;
         }
-        self.docs.clear();
+        self.close_docs(|_| true);
         self.active = None;
         self.cursor = 0;
         self.new_file = None;
@@ -403,7 +408,7 @@ impl MdEditorApp {
             self.autosave_doc(i);
         }
         // Keep only files with unsaved edits besides the one being opened.
-        self.docs.retain(|d| d.is_dirty() || d.path == path);
+        self.close_docs(|d| !d.is_dirty() && d.path != path);
         let index = match self.docs.iter().position(|d| d.path == path) {
             Some(i) => i,
             None => match Document::open(path) {
@@ -431,6 +436,13 @@ impl MdEditorApp {
             session::add_recent(&mut self.recent, entry);
             self.save_recent();
         }
+    }
+
+    /// Closes the notes for which `which` is true.
+    fn close_docs(&mut self, which: impl Fn(&Document) -> bool) {
+        let (closed, open) = std::mem::take(&mut self.docs).into_iter().partition(|d| which(d));
+        self.docs = open;
+        self.left.extend::<Vec<_>>(closed);
     }
 
     fn save_recent(&mut self) {
@@ -1344,6 +1356,11 @@ impl eframe::App for MdEditorApp {
 
         self.autosave(&ctx);
         self.track_session(&ctx);
+        for doc in std::mem::take(&mut self.left) {
+            ui::editor::shorten_undo(&ctx, &doc);
+        }
+        let note = self.active.and_then(|i| self.docs.get(i)).map(|d| d.path.as_path());
+        self.trimmer.update(note, &ctx);
     }
 
     /// Simulated input from a plugin (FR-43), one batch a frame.

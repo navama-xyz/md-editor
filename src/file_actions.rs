@@ -206,7 +206,7 @@ impl MdEditorApp {
     /// the recent list.
     fn forget(&mut self, path: &Path) {
         let active = self.active_doc().map(|d| d.path.clone());
-        self.docs.retain(|d| !d.path.starts_with(path));
+        self.close_docs(|d| d.path.starts_with(path));
         self.active = active.as_ref().and_then(|a| self.docs.iter().position(|d| d.path == *a));
         if active.is_some() && self.active.is_none() {
             self.cursor = 0;

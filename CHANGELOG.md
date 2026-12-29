@@ -4,10 +4,11 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.5] - 2026-12-29
 
-New files from inside the app, a package for Debian and Ubuntu, and a website:
-<https://mde.navama.xyz>. Works with the MCP plugin 0.1.1
+New files from inside the app, a right-click menu in the file list, a package for
+Debian and Ubuntu, and a website: <https://mde.navama.xyz>. Version 0.1.4 was
+never released; its changes are included here. Works with the MCP plugin 0.1.1
 ([md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases/tag/v0.1.1)).
 
 ### Added

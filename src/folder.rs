@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::new_file::renamed;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
@@ -96,6 +98,12 @@ impl FolderTree {
                 self.expanded.insert(dir.clone());
             }
         }
+    }
+
+    /// Keeps the folders in `from` expanded after it was renamed to `to`.
+    pub fn renamed(&mut self, from: &Path, to: &Path) {
+        self.expanded = self.expanded.drain().map(|d| renamed(&d, from, to).unwrap_or(d)).collect();
+        self.refresh();
     }
 
     /// Forget listed folders so they are read again (after changes on disk).
@@ -212,6 +220,17 @@ mod tests {
         assert_eq!(tree.rows().len(), before);
         tree.refresh();
         assert_eq!(tree.rows().len(), before + 1);
+    }
+
+    #[test]
+    fn a_renamed_folder_stays_expanded() {
+        let root = setup();
+        fs::create_dir_all(root.join("docs/deep")).unwrap();
+        let mut tree = FolderTree::new(root.clone());
+        tree.reveal(&root.join("docs/deep"));
+        fs::rename(root.join("docs"), root.join("texts")).unwrap();
+        tree.renamed(&root.join("docs"), &root.join("texts"));
+        assert_eq!(tree.expanded(), [root.join("texts"), root.join("texts/deep")]);
     }
 
     #[test]

@@ -204,7 +204,7 @@ pub fn show(ctx: &egui::Context, app: &mut MdEditorApp) {
     }
 }
 
-fn window_frame() -> Frame {
+pub(super) fn window_frame() -> Frame {
     Frame::new()
         .fill(PANEL)
         .stroke(Stroke::new(1.0, BORDER))
@@ -300,7 +300,7 @@ fn footer(ui: &mut Ui, label: &str, value: &str, button: &str, action: &mut Opti
 }
 
 /// An outlined text button whose right edge is at `right`; (rect, clicked).
-fn text_button(ui: &mut Ui, right: f32, center_y: f32, label: &str) -> (Rect, bool) {
+pub(super) fn text_button(ui: &mut Ui, right: f32, center_y: f32, label: &str) -> (Rect, bool) {
     let width = ui.painter().layout_no_wrap(label.to_owned(), ui_font(12.0), TEXT).size().x + 24.0;
     let r = Rect::from_min_size(pos2(right - width, center_y - 14.0), vec2(width, 28.0));
     let response = ui.interact(r, ui.scope_id().with(("button", label)), Sense::click());

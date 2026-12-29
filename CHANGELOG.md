@@ -4,19 +4,22 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.5] - 2026-12-29
 
-## [0.1.4] - 2026-12-29
-
-New files from inside the app, a package for Debian and Ubuntu, and a website:
-<https://mde.navama.xyz>. Works with the MCP plugin 0.1.1
+New files from inside the app, a right-click menu in the file list, a package for
+Debian and Ubuntu, and a website: <https://mde.navama.xyz>. Version 0.1.4 was
+never released; its changes are included here. Works with the MCP plugin 0.1.1
 ([md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases/tag/v0.1.1)).
 
 ### Added
 
-- New file: press Ctrl+N, click **+** next to the sidebar's tabs or on a folder,
-  or choose **New File…** in the ☰ menu, and type a name in the file list. An
-  existing file is never overwritten. AI test case T32 covers it.
+- New file: press Ctrl+N or choose **New File…** in the ☰ menu, and type a name in
+  the file list. An existing file is never overwritten. AI test case T32 covers
+  it, and the six-hour memory test (T31) makes new files too.
+- A right-click menu in the file list: **New File**, **New Folder**, **Rename**,
+  **Trash** and **Delete**. An open note keeps its unsaved changes and undo steps
+  when it or its folder is renamed. Delete asks first, and Trash doesn't, because
+  you can get the file back from the system's trash. AI test case T33 covers it.
 - A `.deb` package for Debian 12, Ubuntu 22.04, Linux Mint 21 and later.
   `scripts/build-deb.sh` builds it, and `scripts/build-packages.sh all` builds
   both packages from the same binary.
@@ -27,6 +30,7 @@ New files from inside the app, a package for Debian and Ubuntu, and a website:
 
 - The README is now a banner that links to the website, where the install steps
   and the manual are.
+- The top bar says only "md-editor", without ".navama.xyz".
 
 ## [0.1.3] - 2026-12-29
 

@@ -1,6 +1,6 @@
 [package]
 name = "md-editor"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 # egui 0.38 needs Rust 1.95.
 rust-version = "1.95"
@@ -26,6 +26,10 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 spellbook = "0.4.2"
+# The freedesktop trash, with the date something was moved there (jiff).
+trash = { version = "5", default-features = false, features = ["freedesktop", "jiff"] }
+# Renames that never replace a file.
+rustix = { version = "1", features = ["fs"] }
 
 [[example]]
 # A plugin for md-editor's own tests (RD v0.9 D-079), built by `cargo test`.

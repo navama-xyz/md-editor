@@ -519,7 +519,66 @@ def new_files(e, notes, n):
         picture.unlink()
 
 
-GROUPS = [files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files]
+def naming(e, notes, n):
+    """New files made with Ctrl+N, names that are taken, and changing one's mind."""
+    e.open(notes / "docs/guide.md")
+    for i in range(5):
+        path = notes / f"docs/made-{n}-{i}.md"
+        e.key("N", ctrl=True)
+        e.type("guide")  # taken: Enter does nothing
+        e.key("Enter")
+        e.key("A", ctrl=True)
+        e.type(path.stem)
+        e.key("Enter")
+        e.wait(200)
+        e.expect(e.state()["file"] == str(path) and e.text() == "", f"{path.name} wasn't made")
+        e.type("# Made")
+        e.key("N", ctrl=True)
+        e.type("never")
+        e.key("Escape")
+        e.run("file.save")
+        e.open(notes / "docs/guide.md")
+        path.unlink()
+    e.open(notes / "README.md")
+
+
+def file_menu(e, notes, n):
+    """The file list's right-click menu: New Folder, Rename and Delete."""
+    e.open(notes / "README.md")
+    e.run("sidebar.tab", tab="files")
+    x, y = 60, 127  # the first row below the open folder; the menu opens there
+
+    def choose(dy):
+        e.tool("click", x=x, y=y, button="secondary")
+        e.wait(200)
+        e.click(x + 40, y + dy)
+        e.wait(200)
+
+    for i in range(3):
+        made, renamed = notes / f"0-made-{n}-{i}", notes / f"0-renamed-{n}-{i}"
+        made.mkdir()  # sorts first, so it is that row
+        e.wait(500)
+        choose(52)
+        e.type("inner")
+        e.key("Enter")
+        e.wait(200)
+        e.expect((made / "inner").is_dir(), "New Folder made nothing")
+        choose(91)
+        e.type(renamed.name)
+        e.key("Enter")
+        e.wait(200)
+        e.expect(renamed.is_dir() and not made.exists(), "Rename didn't rename")
+        choose(160)
+        e.key("Enter")  # means Cancel
+        e.wait(200)
+        e.expect(renamed.is_dir(), "Enter deleted the folder")
+        shutil.rmtree(renamed)
+        e.wait(300)
+
+
+GROUPS = [
+    files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files, naming, file_menu,
+]
 
 
 def rest(e, notes):

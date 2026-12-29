@@ -1,12 +1,12 @@
 //! The file list's right-click menu, and the question before something is
-//! deleted for good (design phase 22).
+//! deleted for good (design phase 22) or links are updated (phase 25).
 
 use eframe::egui::{self, Align2, Color32, CursorIcon, Frame, Id, Modal, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-use crate::app::MdEditorApp;
+use crate::app::{MdEditorApp, counted};
 use crate::new_file::Kind;
 use crate::theme::*;
-use crate::ui::plugins_window::{text_button, window_frame};
+use crate::ui::plugins_window::{primary_button, text_button, window_frame};
 
 const WIDTH: f32 = 176.0;
 const ROW: f32 = 30.0;
@@ -25,6 +25,7 @@ enum Action {
 pub fn show(ctx: &egui::Context, app: &mut MdEditorApp) {
     menu(ctx, app);
     confirm(ctx, app);
+    update_links(ctx, app);
 }
 
 fn menu(ctx: &egui::Context, app: &mut MdEditorApp) {
@@ -132,6 +133,49 @@ fn confirm(ctx: &egui::Context, app: &mut MdEditorApp) {
         ctx.request_repaint();
     } else if cancel || modal.should_close() {
         app.confirm_delete = None;
+    }
+}
+
+/// How many notes the question names.
+const NAMED: usize = 3;
+
+/// "Update … links …?" after a rename. Enter means Update; Escape and a click
+/// outside leave the links.
+fn update_links(ctx: &egui::Context, app: &mut MdEditorApp) {
+    let Some(question) = &app.update_links else {
+        return;
+    };
+    let root = app.folder.as_ref().map(|f| f.root.clone()).unwrap_or_default();
+    let (mut update, mut leave) = (false, false);
+    let modal = Modal::new(Id::unique("update_links"))
+        .backdrop_color(Color32::from_black_alpha(140))
+        .frame(window_frame())
+        .show(ctx, |ui| {
+            ui.set_width(DIALOG_WIDTH);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(18.0);
+            wrapped(ui, &question.title(), ui_strong_font(15.0), TEXT);
+            ui.add_space(8.0);
+            let count = question.notes.len();
+            let verb = if count == 1 { "links" } else { "link" };
+            wrapped(ui, &format!("{} {verb} to it by its old name:", counted(count, "note")), ui_font(12.5), TEXT_DIM);
+            for (path, _) in question.notes.iter().take(NAMED) {
+                let name = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+                wrapped(ui, &name, ui_font(12.5), TEXT);
+            }
+            if count > NAMED {
+                wrapped(ui, &format!("and {} more", count - NAMED), ui_font(12.5), TEXT_DIM);
+            }
+            let (r, _) = ui.allocate_exact_size(vec2(DIALOG_WIDTH, 60.0), Sense::hover());
+            let (button, clicked) = primary_button(ui, r.right() - PAD, r.center().y + 2.0, "Update");
+            update = clicked;
+            leave = text_button(ui, button.left() - 8.0, r.center().y + 2.0, "Leave them").1;
+        });
+    if update {
+        app.change_links(ctx);
+        ctx.request_repaint();
+    } else if leave || modal.should_close() {
+        app.leave_links();
     }
 }
 

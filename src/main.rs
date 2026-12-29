@@ -6,6 +6,7 @@ mod find;
 mod folder;
 mod fonts;
 mod layout;
+mod links;
 mod markdown;
 mod memory;
 mod new_file;

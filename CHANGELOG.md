@@ -6,8 +6,15 @@ All notable changes to md-editor are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- After you rename a note or folder, md-editor finds the links to it in the other
+  notes and asks before it updates them. AI test case T35 covers it.
+
 ### Fixed
 
+- A link with a "%" right before some letters, such as `[x](%aé)`, no longer
+  crashes md-editor when it is clicked.
 - Clicking a folder in the file list marks it, and takes the mark off the note
   that was clicked before. AI test case T34 covers it.
 - A big note's memory is given back when you open another one. Before, a 1 MB

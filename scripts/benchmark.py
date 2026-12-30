@@ -2,12 +2,15 @@
 """Measures md-editor: start time, memory and speed with notes of several sizes.
 
     cargo build --release
-    scripts/ai-test-env.sh up
+    AI_TEST_DISPLAY=desktop scripts/ai-test-env.sh up
     scripts/benchmark.py            # writes docs/benchmarks/<version>.json
     scripts/ai-test-env.sh down
 
-It uses the AI tests' hidden display and throwaway notes, and md-editor's own
-MCP plugin to type and click. Close other programs first: they slow it down.
+It uses the AI tests' throwaway notes and settings, and md-editor's own MCP
+plugin to type and click. Windows open and close on your screen for about 15
+minutes, drawn with OpenGL as usual. Leave the computer alone meanwhile, and
+close other programs first: they slow it down. Without AI_TEST_DISPLAY=desktop
+the window is hidden and drawn with Vulkan instead.
 """
 
 import argparse
@@ -43,7 +46,8 @@ def environment(env_dir):
     env = dict(os.environ)
     for name in ("config", "state", "data", "cache"):
         env[f"XDG_{name.upper()}_HOME"] = str(env_dir / name)
-    env.update(WAYLAND_DISPLAY=soak.SOCKET, WGPU_BACKEND="vulkan")
+    if (env_dir / "kwin.pid").exists():
+        env.update(WAYLAND_DISPLAY=soak.SOCKET, WGPU_BACKEND="vulkan")
     return env
 
 
@@ -107,7 +111,8 @@ def main():
     parser.add_argument("--runs", type=int, default=5, help="how often memory and speed are measured (default 5)")
     args = parser.parse_args()
     env_dir = pathlib.Path(os.environ.get("AI_TEST_DIR") or pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "md-editor-ai-test-env")
-    if not (env_dir / "kwin.pid").exists():
+    hidden = (env_dir / "kwin.pid").exists()  # else AI_TEST_DISPLAY=desktop
+    if not (env_dir / "notes").exists():
         parser.error("no test environment: run scripts/ai-test-env.sh up first")
     exe = pathlib.Path(os.environ.get("MD_EDITOR") or REPO / "target/release/md-editor")
     notes = env_dir / "notes"
@@ -118,7 +123,8 @@ def main():
     originals = {path: path.read_text() for path in paths.values()}
 
     version = subprocess.run([str(exe), "--version"], capture_output=True, text=True).stdout.split()[-1]
-    result = {"version": version, "computer": about_computer(), "runs": args.runs, "program_mb": round(exe.stat().st_size / 1e6, 1)}
+    result = {"version": version, "computer": about_computer(),
+              "graphics": "Vulkan, on a hidden display" if hidden else "OpenGL, on the desktop", "runs": args.runs, "program_mb": round(exe.stat().st_size / 1e6, 1)}
     log = open(env_dir / "benchmark.log", "w")
     result["start_ms"] = {}
     for name, path in paths.items():

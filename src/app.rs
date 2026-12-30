@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
@@ -32,7 +32,7 @@ pub use automation::Automation;
 // New File, New Folder, Rename, Trash and Delete, for the same reason.
 #[path = "file_actions.rs"]
 mod file_actions;
-pub use file_actions::{ConfirmDelete, FileMenu};
+pub use file_actions::{ConfirmDelete, FileMenu, UpdateLinks, counted};
 
 const NEW_FILE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const OPEN_FOLDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -175,14 +175,21 @@ pub struct MdEditorApp {
     pub new_file: Option<NewFile>,
     /// The file list's right-click menu, while it is open (design phase 22).
     pub file_menu: Option<FileMenu>,
+    /// The folder clicked last in the file list: its row is marked. `None`
+    /// marks the open note (design phase 23).
+    pub marked_folder: Option<PathBuf>,
     /// "Delete …?", while it is asked.
     pub confirm_delete: Option<ConfirmDelete>,
+    /// The search for links to what was just renamed, while it runs.
+    link_search: Option<std::sync::mpsc::Receiver<UpdateLinks>>,
+    /// "Update … links …?", while it is asked (design phase 25).
+    pub update_links: Option<UpdateLinks>,
     /// A row to scroll into view in the Files tab on the next frame.
     pub reveal_row: Option<PathBuf>,
     /// A folder row to flash in the Files tab, and since when (path bar clicks).
     pub flash_row: Option<(PathBuf, Instant)>,
     /// Headings of the parsed document they were taken from, reused until it changes.
-    pub outline_cache: Option<(Arc<Doc>, Arc<Vec<Heading>>)>,
+    pub outline_cache: Option<(Weak<Doc>, Arc<Vec<Heading>>)>,
     /// Window size and state, as of the last frame.
     window: Option<[f32; 2]>,
     maximized: bool,
@@ -190,6 +197,9 @@ pub struct MdEditorApp {
     /// The session as last written, and since when it differs from that.
     session_written: Session,
     session_changed: Option<Instant>,
+    trimmer: crate::memory::Trimmer,
+    /// Notes closed in this frame, whose undo steps are to be cut short.
+    left: Vec<Document>,
 }
 
 impl MdEditorApp {
@@ -250,7 +260,10 @@ impl MdEditorApp {
             outline_cache: None,
             new_file: None,
             file_menu: None,
+            marked_folder: None,
             confirm_delete: None,
+            link_search: None,
+            update_links: None,
             reveal_row: None,
             flash_row: None,
             window: session.window,
@@ -258,6 +271,8 @@ impl MdEditorApp {
             was_focused: true,
             session_written: session,
             session_changed: None,
+            trimmer: Default::default(),
+            left: Vec::new(),
         }
     }
 
@@ -362,12 +377,15 @@ impl MdEditorApp {
             self.pending = Some(Pending::OpenFolder(root, then_open));
             return;
         }
-        self.docs.clear();
+        self.close_docs(|_| true);
         self.active = None;
         self.cursor = 0;
         self.new_file = None;
         self.file_menu = None;
+        self.marked_folder = None;
         self.confirm_delete = None;
+        self.link_search = None;
+        self.update_links = None;
         self.notice = None;
         self.watcher = match FolderWatcher::new(&root, ctx) {
             Ok(w) => Some(w),
@@ -388,6 +406,8 @@ impl MdEditorApp {
     }
 
     pub fn open_file(&mut self, path: &Path) {
+        // Also when it is open already: its row gets the mark back.
+        self.marked_folder = None;
         if self.active_doc().is_some_and(|d| d.path == path) {
             return;
         }
@@ -396,7 +416,7 @@ impl MdEditorApp {
             self.autosave_doc(i);
         }
         // Keep only files with unsaved edits besides the one being opened.
-        self.docs.retain(|d| d.is_dirty() || d.path == path);
+        self.close_docs(|d| !d.is_dirty() && d.path != path);
         let index = match self.docs.iter().position(|d| d.path == path) {
             Some(i) => i,
             None => match Document::open(path) {
@@ -424,6 +444,13 @@ impl MdEditorApp {
             session::add_recent(&mut self.recent, entry);
             self.save_recent();
         }
+    }
+
+    /// Closes the notes for which `which` is true.
+    fn close_docs(&mut self, which: impl Fn(&Document) -> bool) {
+        let (closed, open) = std::mem::take(&mut self.docs).into_iter().partition(|d| which(d));
+        self.docs = open;
+        self.left.extend::<Vec<_>>(closed);
     }
 
     fn save_recent(&mut self) {
@@ -1064,10 +1091,11 @@ impl MdEditorApp {
         let path = self.active_doc()?.path.clone();
         let doc = self.preview.doc_for(&path)?;
         match &self.outline_cache {
-            Some((cached, headings)) if Arc::ptr_eq(cached, &doc) => Some(headings.clone()),
+            Some((cached, headings)) if std::ptr::eq(cached.as_ptr(), Arc::as_ptr(&doc)) => Some(headings.clone()),
             _ => {
                 let headings = Arc::new(outline::headings(&doc));
-                self.outline_cache = Some((doc, headings.clone()));
+                // Weak: a big note parsed is big too, and this one may be old.
+                self.outline_cache = Some((Arc::downgrade(&doc), headings.clone()));
                 Some(headings)
             }
         }
@@ -1204,8 +1232,20 @@ impl MdEditorApp {
 
     fn handle_input(&mut self, ctx: &egui::Context) {
         // Not under a settings, About or Plugins window, where the box would be out of reach.
-        let window_open =
-            self.settings_open || self.about_open || self.plugins.is_some() || self.confirm_delete.is_some();
+        let window_open = self.settings_open
+            || self.about_open
+            || self.plugins.is_some()
+            || self.confirm_delete.is_some()
+            || self.update_links.is_some();
+        if self.update_links.is_some() {
+            // A held Enter, still down from the name box, doesn't answer.
+            let pressed = ctx.input(|i| {
+                i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. }))
+            });
+            if take_key(ctx, Modifiers::NONE, Key::Enter) && pressed {
+                self.change_links(ctx);
+            }
+        }
         // Enter doesn't delete: it means Cancel, like Escape.
         if self.confirm_delete.is_some() && take_key(ctx, Modifiers::NONE, Key::Enter) {
             self.confirm_delete = None;
@@ -1264,6 +1304,8 @@ impl MdEditorApp {
                 self.file_menu = None;
             } else if self.confirm_delete.is_some() {
                 self.confirm_delete = None;
+            } else if self.update_links.is_some() {
+                self.leave_links();
             } else if self.menu_open {
                 self.menu_open = false;
             } else if self.new_file.is_some() {
@@ -1325,6 +1367,7 @@ impl eframe::App for MdEditorApp {
         ui::sidebar::show(ui, self);
         ui::workspace::show(ui, self);
         ui::spell_menu::show(&ctx, self);
+        self.poll_link_search();
         ui::file_menu::show(&ctx, self);
         ui::settings_window::show(&ctx, self);
         ui::about_window::show(&ctx, self);
@@ -1337,6 +1380,11 @@ impl eframe::App for MdEditorApp {
 
         self.autosave(&ctx);
         self.track_session(&ctx);
+        for doc in std::mem::take(&mut self.left) {
+            ui::editor::shorten_undo(&ctx, &doc);
+        }
+        let note = self.active.and_then(|i| self.docs.get(i)).map(|d| d.path.as_path());
+        self.trimmer.update(note, &ctx);
     }
 
     /// Simulated input from a plugin (FR-43), one batch a frame.

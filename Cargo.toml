@@ -1,6 +1,6 @@
 [package]
 name = "md-editor"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 # egui 0.38 needs Rust 1.95.
 rust-version = "1.95"
@@ -28,6 +28,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 spellbook = "0.4.2"
 # The freedesktop trash, with the date something was moved there (jiff).
 trash = { version = "5", default-features = false, features = ["freedesktop", "jiff"] }
+# Gives freed memory back to the system (malloc_trim).
+libc = "0.2"
 # Renames that never replace a file.
 rustix = { version = "1", features = ["fs"] }
 

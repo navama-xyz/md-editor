@@ -2,10 +2,13 @@
 //! Folder, Rename, Trash and Delete (design phase 22).
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
 
 use eframe::egui::{self, text_edit::TextEditState};
 
 use super::{MdEditorApp, SidebarTab};
+use crate::document::Document;
+use crate::links::{self, Rename};
 use crate::new_file::{self, Kind, NewFile, renamed};
 use crate::session;
 use crate::ui::editor::{self, Selection};
@@ -26,6 +29,25 @@ pub struct ConfirmDelete {
     pub title: String,
     /// What is lost, line by line.
     pub loss: Vec<String>,
+}
+
+/// The question whether links to a renamed note or folder are updated.
+pub struct UpdateLinks {
+    pub rename: Rename,
+    /// The notes with links to the old name, and how many each has.
+    pub notes: Vec<(PathBuf, usize)>,
+}
+
+impl UpdateLinks {
+    pub fn title(&self) -> String {
+        let count = self.notes.iter().map(|(_, n)| n).sum();
+        format!("Update {} to {}?", counted(count, "link"), name_of(&self.rename.to))
+    }
+}
+
+/// "1 link", "2 links".
+pub fn counted(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 fn name_of(path: &Path) -> String {
@@ -108,7 +130,10 @@ impl MdEditorApp {
             Kind::RenameFile(from) | Kind::RenameFolder(from) => {
                 self.leave_name_box();
                 self.follow_rename(&from, &path, ctx);
-                self.reveal_row = Some(path);
+                self.reveal_row = Some(path.clone());
+                if from != path {
+                    self.search_links(Rename { from, to: path }, ctx);
+                }
             }
         }
     }
@@ -117,6 +142,9 @@ impl MdEditorApp {
     fn follow_rename(&mut self, from: &Path, to: &Path, ctx: &egui::Context) {
         if let Some(tree) = &mut self.folder {
             tree.renamed(from, to);
+        }
+        if let Some(new) = self.marked_folder.as_ref().and_then(|dir| renamed(dir, from, to)) {
+            self.marked_folder = Some(new);
         }
         for (i, doc) in self.docs.iter_mut().enumerate() {
             let Some(path) = renamed(&doc.path, from, to) else { continue };
@@ -142,6 +170,111 @@ impl MdEditorApp {
         if changed {
             self.save_recent();
         }
+    }
+
+    /// Looks for links to the old name, in the background: a folder can hold
+    /// thousands of notes.
+    fn search_links(&mut self, rename: Rename, ctx: &egui::Context) {
+        let Some(root) = self.folder.as_ref().map(|f| f.root.clone()) else {
+            return;
+        };
+        // The search reads the files.
+        self.flush_saves();
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let notes = links::find(&root, &rename);
+            let _ = tx.send(UpdateLinks { rename, notes });
+            ctx.request_repaint();
+        });
+        self.link_search = Some(rx);
+    }
+
+    /// Asks about the links once they are found. Without any, nothing is said.
+    pub(super) fn poll_link_search(&mut self) {
+        let Some(found) = self.link_search.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.link_search = None;
+        // It may be gone again by now.
+        if !found.notes.is_empty() && found.rename.to.exists() {
+            self.update_links = Some(found);
+        }
+    }
+
+    /// Leave them: the links keep the old name.
+    pub fn leave_links(&mut self) {
+        if let Some(asked) = self.update_links.take() {
+            self.tell(format!("Renamed to {}", name_of(&asked.rename.to)));
+        }
+    }
+
+    /// Update: changes the links in every note that was found. A note that
+    /// can't be changed safely is left alone and named.
+    pub fn change_links(&mut self, ctx: &egui::Context) {
+        let Some(UpdateLinks { rename, notes }) = self.update_links.take() else {
+            return;
+        };
+        let (mut links, mut changed, mut left) = (0, 0, Vec::new());
+        for (path, _) in &notes {
+            match self.change_links_in(path, &rename, ctx) {
+                Some(0) => {}
+                Some(n) => {
+                    links += n;
+                    changed += 1;
+                }
+                None => left.push(path),
+            }
+        }
+        let done = format!("Updated {} in {}", counted(links, "link"), counted(changed, "note"));
+        let root = self.folder.as_ref().map(|f| f.root.clone()).unwrap_or_default();
+        match left.as_slice() {
+            [] => self.tell(done),
+            [one] => {
+                let name = one.strip_prefix(&root).unwrap_or(one).display();
+                self.notice = Some(format!("{done}. {name} was left alone."));
+            }
+            more => self.notice = Some(format!("{done}. {} notes were left alone.", more.len())),
+        }
+    }
+
+    /// How many links were changed in the note at `path`; `None` when it can't
+    /// be changed: it is read-only, or it has changes that aren't settled.
+    fn change_links_in(&mut self, path: &Path, rename: &Rename, ctx: &egui::Context) -> Option<usize> {
+        // Saving replaces the file, which would work for a read-only one too.
+        if std::fs::metadata(path).ok()?.permissions().readonly() {
+            return None;
+        }
+        if let Some(i) = self.docs.iter().position(|d| d.path == path) {
+            self.autosave_doc(i);
+            let doc = &mut self.docs[i];
+            doc.check_disk();
+            if doc.is_dirty() || doc.has_conflict() {
+                return None;
+            }
+            let edits = links::edits(&doc.text, path, rename);
+            if edits.is_empty() {
+                return Some(0);
+            }
+            let active = self.active == Some(i);
+            let (start, end) = if active { self.selection } else { (0, 0) };
+            let (text, new_start) = links::apply(&doc.text, &edits, start);
+            let (_, new_end) = links::apply(&doc.text, &edits, end);
+            // One undo step.
+            editor::replace_text(ctx, doc, text, (new_start, new_end));
+            if active {
+                self.set_selection = Some(Selection { start: new_start, end: new_end, focus: false });
+            }
+            return doc.save().ok().map(|()| edits.len());
+        }
+        let mut doc = Document::open(path).ok()?;
+        let edits = links::edits(&doc.text, path, rename);
+        if edits.is_empty() {
+            return Some(0);
+        }
+        doc.text = links::apply(&doc.text, &edits, 0).0;
+        doc.edited();
+        doc.save().ok().map(|()| edits.len())
     }
 
     /// True for a note or folder in the open folder, not that folder itself.
@@ -203,7 +336,7 @@ impl MdEditorApp {
     /// the recent list.
     fn forget(&mut self, path: &Path) {
         let active = self.active_doc().map(|d| d.path.clone());
-        self.docs.retain(|d| !d.path.starts_with(path));
+        self.close_docs(|d| d.path.starts_with(path));
         self.active = active.as_ref().and_then(|a| self.docs.iter().position(|d| d.path == *a));
         if active.is_some() && self.active.is_none() {
             self.cursor = 0;

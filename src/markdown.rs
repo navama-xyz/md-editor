@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
 pub struct Style {
     pub bold: bool,
     pub italic: bool,
@@ -18,7 +18,7 @@ pub struct Style {
     pub link: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Inline {
     Text { text: String, style: Style },
     FootnoteRef { number: usize },
@@ -26,20 +26,20 @@ pub enum Inline {
     LineBreak,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Align {
     Left,
     Center,
     Right,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct ListItem {
     pub task: Option<bool>,
     pub blocks: Vec<Block>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Block {
     Heading { level: u8, content: Vec<Inline> },
     Paragraph(Vec<Inline>),
@@ -51,7 +51,7 @@ pub enum Block {
     Html(String),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Footnote {
     pub number: usize,
     pub blocks: Vec<Block>,
@@ -466,10 +466,7 @@ impl Builder {
 }
 
 pub fn parse(text: &str) -> Doc {
-    let options = Options::ENABLE_TABLES
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS;
+    let options = options();
     let mut builder = Builder::new();
     // Line numbers are counted forward as the parser's offsets move on.
     let mut line = 0;
@@ -577,6 +574,11 @@ fn find_url_start(text: &str) -> Option<(usize, usize)> {
     best
 }
 
+/// The Markdown md-editor reads (FR-03).
+pub fn options() -> Options {
+    Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
+}
+
 /// Where a clicked link should go.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkTarget {
@@ -616,7 +618,7 @@ pub fn local_image_path(url: &str, doc_path: &Path) -> Option<PathBuf> {
     Some(base.join(percent_decode(url)))
 }
 
-fn has_scheme(href: &str) -> bool {
+pub fn has_scheme(href: &str) -> bool {
     match href.split_once(':') {
         Some((scheme, _)) => {
             scheme.len() > 1
@@ -627,14 +629,15 @@ fn has_scheme(href: &str) -> bool {
     }
 }
 
-fn percent_decode(s: &str) -> String {
+pub fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
-            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            // `None` when it would cut a letter in half.
+            && let Some(Ok(b)) = s.get(i + 1..i + 3).map(|hex| u8::from_str_radix(hex, 16))
         {
             out.push(b);
             i += 3;
@@ -652,6 +655,14 @@ mod tests {
 
     fn text(t: &str) -> Inline {
         Inline::Text { text: t.into(), style: Style::default() }
+    }
+
+    #[test]
+    fn percent_signs_before_other_letters_are_kept() {
+        for text in ["%aé", "%é", "50%", "%", "%zz"] {
+            assert_eq!(percent_decode(text), text);
+        }
+        assert_eq!(percent_decode("a%20b%C3%A9"), "a bé");
     }
 
     #[test]

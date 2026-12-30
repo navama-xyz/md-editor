@@ -91,3 +91,17 @@ article blockquote{background:#fdf5da;border-radius:10px;padding:16px 20px;margi
 /* the menu on a narrow phone: the name goes, the icon stays */
 @media(max-width:460px){nav.top{flex-wrap:nowrap;gap:16px}nav.top .brand{font-size:0;gap:0}nav.top .brand img{width:44px}nav.top .btn{padding:0 14px}}
 .lay>.side{padding-bottom:16px}
+/* benchmarks: the band on the home page, and the page */
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin:36px 0 32px}.nums div{border-top:3px solid var(--ink);padding-top:20px;display:flex;flex-direction:column-reverse;justify-content:flex-end}
+.nums dd{margin:0 0 6px;font-weight:600;font-size:clamp(32px,3.6vw,44px);letter-spacing:-.025em;line-height:1.1}.more{font-weight:600;text-underline-offset:4px}
+@media(max-width:860px){.nums{grid-template-columns:1fr 1fr;gap:28px 20px}}
+.bench{padding-block:clamp(40px,5vw,64px) 0}.bench h2{font-size:clamp(27px,3vw,34px)}.bench>p{margin-top:12px;max-width:42em}.bench h2:not(:first-child){margin-top:64px}
+.chart{position:relative;height:clamp(200px,22vw,280px);margin:34px 0 52px;padding-left:44px}.chart .plot{position:relative;height:100%;touch-action:pan-y}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.chart .area{fill:var(--yellow);opacity:.45}.chart .line{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.chart .y{position:absolute;left:44px;right:0;border-top:1px solid var(--rule);font-style:normal}.chart .y:last-of-type{border-color:var(--soft)}.chart .y span{position:absolute;left:-44px;top:-.8em}
+.chart .y span,.chart .x{font-size:14px;line-height:1.6;color:var(--soft);font-variant-numeric:tabular-nums}.chart .x{position:absolute;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap}.chart .x:first-of-type{transform:none}.chart .x:last-of-type{transform:translateX(-100%)}
+.chart .end,.chart .at b{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--page)}.chart .end{left:100%}.chart .end span{position:absolute;right:0;bottom:14px;white-space:nowrap;font-size:16px;font-weight:600}
+.chart .at{position:absolute;top:0;bottom:0;border-left:1px solid var(--ink);pointer-events:none}.chart .at span{position:absolute;bottom:10px;left:10px;background:var(--ink);color:#fff;font-size:14px;padding:5px 10px;border-radius:7px;white-space:nowrap}.chart .at.left span{left:auto;right:10px}
+.bench table{border-collapse:collapse;width:100%;margin-top:20px;font-variant-numeric:tabular-nums}.bench th{text-align:left;font-weight:600}.bench tbody th{font-weight:400}.bench td,.bench th{padding:11px 16px 11px 0;border-bottom:1px solid var(--rule)}.bench thead td,.bench thead th{border-bottom-color:var(--ink);white-space:nowrap}.bench .scroll{overflow-x:auto}
+.bench details table{max-width:340px;margin-top:8px}.bench summary{cursor:pointer;font-weight:600}
+@media(max-width:600px){.chart .odd{display:none}.bench td,.bench th{font-size:15px;padding-right:12px}}

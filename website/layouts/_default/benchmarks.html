@@ -1,0 +1,34 @@
+{{ define "title" }}md-editor's benchmarks{{ end }}
+
+{{ define "main" }}{{ $b := partialCached "benchmarks.html" . }}{{ $v := site.Params.benchmarks.version }}
+{{- $sizes := slice "Small note" "1 MB note" "5 MB note" }}
+{{- $rows := after 1 (resources.Get (printf "benchmarks/%s-six-hours.csv" $v) | transform.Unmarshal) }}
+{{- $top := 150.0 }}{{ $end := float (index (index $rows (sub (len $rows) 1)) 1) }}
+{{- $points := slice }}{{ $raw := slice }}
+{{- range $rows }}{{ $h := float (index . 1) }}{{ $m := float (index . 2) }}
+{{- if gt $m $top }}{{ errorf "The benchmark chart ends at %v MB, but the memory reaches %v MB" $top $m }}{{ end }}
+{{- $points = $points | append (printf "%.2f %.2f" (mul (div $h $end) 1000) (sub 300 (mul (div $m $top) 300))) }}
+{{- $raw = $raw | append (dict "h" $h "mb" $m) }}{{ end }}
+{{- $line := delimit $points "L" }}{{ $first := index (split (index $points 0) " ") 0 }}
+{{- $last := float (index (index $rows (sub (len $rows) 1)) 2) }}
+<header class="slim"><div class="band"><div class="in">{{ partial "nav.html" . }}<div class="head"><h1>{{ .Title }}</h1><p>How fast md-editor {{ $v }} is, and how much memory it uses.</p></div></div></div></header>
+<main id="main"><div class="band"><div class="in bench">
+<h2>Six hours of heavy use</h2>
+<p>A script typed, searched, exported and edited a 1 MB note, over and over. Memory in MB, after each of its {{ len $rows }} rounds:</p>
+<figure class="chart" id="chart" tabindex="0" role="img" aria-label="Memory over six hours: it reaches about 106 MB in the first hour and ends at {{ printf "%.0f" $last }} MB. The table below has the numbers." data-points="{{ jsonify $raw }}" data-top="{{ $top }}">
+{{ range slice 150 100 50 0 }}<i class="y" style="top:{{ sub 100 (div (mul . 100.0) $top) }}%"><span>{{ . }}</span></i>{{ end }}
+<div class="plot"><svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M{{ $line }}L1000 300L{{ $first }} 300Z"/><path class="line" d="M{{ $line }}"/></svg>
+{{ range seq 0 6 }}<span class="x{{ if modBool . 2 | not }} odd{{ end }}" style="left:{{ mul (div (float .) $end) 100 }}%">{{ if . }}{{ . }} h{{ else }}Start{{ end }}</span>{{ end }}
+<b class="end" style="top:{{ sub 100 (mul (div $last $top) 100) }}%"><span>{{ printf "%.0f" $last }} MB</span></b>
+<div class="at" id="at" hidden><b></b><span></span></div></div></figure>
+<details><summary>The curve in numbers</summary><table><thead><tr><th>Time</th><th>Memory</th></tr></thead><tbody>{{ range seq 0 6 }}{{ $h := float . }}{{ $best := index $raw 0 }}{{ range $raw }}{{ if le .h $h }}{{ $best = . }}{{ end }}{{ end }}<tr><td>{{ if . }}{{ . }} h{{ else }}First round{{ end }}</td><td>{{ printf "%.1f" $best.mb }} MB</td></tr>{{ end }}</tbody></table></details>
+<h2>Three sizes of notes</h2>
+<div class="scroll" tabindex="0"><table><thead><tr><td></td>{{ range $sizes }}<th scope="col">{{ . }}</th>{{ end }}</tr></thead><tbody>
+<tr><th scope="row">Start</th>{{ range $sizes }}<td>{{ partial "seconds.html" (index $b.start_ms .).median }}</td>{{ end }}</tr>
+<tr><th scope="row">Memory with the note open</th>{{ range $sizes }}<td>{{ partial "mb.html" (index $b.notes .).open.median }}</td>{{ end }}</tr>
+<tr><th scope="row">Memory after 40 edits</th>{{ range $sizes }}<td>{{ partial "mb.html" (index $b.notes .).edited.median }}</td>{{ end }}</tr>
+<tr><th scope="row">A typed letter</th>{{ range $sizes }}<td>{{ printf "%.0f ms" (float (index $b.notes .).key_ms.median) }}</td>{{ end }}</tr>
+</tbody></table></div></div></div>
+<div class="band"><article class="in how">{{ .Content }}<p>Measured on {{ site.Params.benchmarks.computer }}, with {{ index (split $b.computer.system " (") 0 }}. All the numbers and the full method are <a href="{{ site.Params.repo }}/blob/main/docs/benchmarks/{{ $v }}.md">on GitHub</a>.</p></article></div>
+</main><script src="/benchmarks.js"></script>
+{{ end }}

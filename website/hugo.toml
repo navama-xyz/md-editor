@@ -12,6 +12,14 @@ version = "0.1.5"
 deb = true
 repo = "https://github.com/navama-xyz/md-editor"
 
+# The Benchmarks page, and the four numbers on the home page. They are read from
+# docs/benchmarks/<version>.json and <version>-six-hours.csv. "grew" is the change
+# in memory from the second hour to the last, from <version>-six-hours.md.
+[params.benchmarks]
+version = "0.1.6"
+grew = "2 MB"
+computer = "a laptop with an Intel Core i7-9750H and 16 GB of memory"
+
 # The Plugins page. After a plugin's release, set its version and checksum
 # (from the release's SHA256SUMS).
 [[params.plugins]]
@@ -47,6 +55,9 @@ target = "static/gifs"
 [[module.mounts]]
 source = "../docs/videos"
 target = "static/videos"
+[[module.mounts]]
+source = "../docs/benchmarks"
+target = "assets/benchmarks"
 [[module.mounts]]
 source = "../assets/fonts"
 target = "static/fonts"

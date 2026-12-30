@@ -4,6 +4,37 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.6] - 2026-12-30
+
+Big notes take far less memory, and links follow a renamed note or folder. Works
+with the MCP plugin 0.1.1
+([md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases/tag/v0.1.1)).
+
+### Added
+
+- After you rename a note or folder, md-editor finds the links to it in the other
+  notes and asks before it updates them. AI test case T35 covers
+  it, and the six-hour memory test (T31) renames linked folders and edits a 1 MB
+  note too.
+
+### Fixed
+
+- The editor and the preview stay at the same place in a big note. Before, they
+  drifted apart the further you scrolled.
+- A link with a "%" right before some letters, such as `[x](%aé)`, no longer
+  crashes md-editor when it is clicked.
+- Clicking a folder in the file list marks it, and takes the mark off the note
+  that was clicked before. AI test case T34 covers it.
+- A big note's memory is given back when you open another one. Before, a 1 MB
+  note could keep about 390 MB until the app was closed. A note you leave keeps
+  at most 4 MB of undo steps, so a big one keeps only its newest steps.
+- An open big note takes far less memory: a 1 MB note about 80 MB instead of
+  310 MB, a 5 MB note about 240 MB instead of 1.4 GB. Its undo steps take at most
+  50 MB, so a 1 MB note keeps about 50 of them and a 5 MB note about 10. Clicking
+  around in a big note no longer uses them up. AI test case T36 covers it.
+- Big notes are drawn about twice as fast: line numbers and spelling underlines
+  that are off screen are no longer drawn.
+
 ## [0.1.5] - 2026-12-29
 
 New files from inside the app, a right-click menu in the file list, a package for

@@ -127,6 +127,7 @@ pub fn set_fonts(ctx: &egui::Context, editor_font: &str) -> Option<String> {
         regular.map(|r| (r.clone(), face(true).unwrap_or(r)))
     };
     ctx.set_fonts(font_definitions(editor.as_ref(), fonts::cjk().as_ref()));
+    crate::ui::text_layout::fonts_changed(ctx);
     warning
 }
 

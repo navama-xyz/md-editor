@@ -1,7 +1,7 @@
 //! Markdown source editor: line-number gutter, current-line highlight and light syntax colours.
 
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use eframe::egui::{
     self, Align2, Color32, Frame, Galley, Margin, Rect, Shape, Stroke, StrokeKind, TextBuffer, TextEdit,
@@ -14,6 +14,7 @@ use crate::document::Document;
 use crate::find;
 use crate::sync::PaneScroll;
 use crate::theme::*;
+use crate::ui::text_layout::TextLayout;
 
 /// Line number gutter at the default 13 pt; it grows with bigger fonts.
 const GUTTER_WIDTH: f32 = 56.0;
@@ -113,6 +114,130 @@ pub fn skip_caret_undo(ctx: &egui::Context, doc: &Document) -> bool {
     true
 }
 
+/// How much text the undo steps of a closed note may hold.
+const UNDO_KEPT: usize = 4 * 1024 * 1024;
+/// The same for the open note (RD v0.15 D-101).
+const UNDO_OPEN: usize = 50 * 1024 * 1024;
+/// How many steps egui keeps when it isn't told otherwise.
+const UNDO_STEPS: usize = 100;
+
+/// For a note that was closed: every undo step is a copy of the whole text, so
+/// for a big note only the newest ones are kept, as many as fit in `UNDO_KEPT`
+/// (RD v0.13 NFR-17). A note that is gone from the disk keeps none.
+pub fn shorten_undo(ctx: &egui::Context, doc: &Document) {
+    let steps = if doc.path.exists() { UNDO_KEPT / doc.text.len().max(1) } else { 0 };
+    ctx.data_mut(|d| d.remove::<UndoWatch>(text_id(doc)));
+    // A small note's steps all fit.
+    if steps < UNDO_STEPS {
+        rebuild_undo(ctx, doc, steps, UNDO_STEPS, false);
+    }
+}
+
+/// Keeps the newest `steps` undo steps and lets there be `limit` from now on.
+/// Steps that only move the caret are dropped: undo skips them anyway.
+fn rebuild_undo(ctx: &egui::Context, doc: &Document, steps: usize, limit: usize, keep_redo: bool) {
+    let id = text_id(doc);
+    let Some(mut state) = TextEditState::load(ctx, id) else {
+        return;
+    };
+    let start = (state.cursor.char_range().unwrap_or_default(), doc.text.clone());
+    let mut old = state.undoer();
+    // Any other text shows whether there are steps at all.
+    let empty = !old.has_undo(&(CCursorRange::default(), format!("{}.", doc.text)));
+    let mut redo: Vec<(CCursorRange, String)> = Vec::new();
+    if keep_redo {
+        let mut ahead = old.clone();
+        let mut now = start.clone();
+        while let Some(step) = ahead.redo(&now).cloned() {
+            redo.push(step.clone());
+            now = step;
+        }
+    }
+    let mut now = start.clone();
+    let mut kept: Vec<(CCursorRange, String)> = Vec::new();
+    while kept.len() < steps
+        && let Some(step) = old.undo(&now).cloned()
+    {
+        if step.1 != now.1 {
+            kept.push(step.clone());
+        }
+        now = step;
+    }
+    let settings = egui::util::undoer::Settings { max_undos: limit, ..Default::default() };
+    let mut undoer = egui::util::undoer::Undoer::with_settings(settings);
+    for step in kept.iter().rev() {
+        undoer.add_undo(step);
+    }
+    // Without this the next edit would become one step with the last one. The
+    // very first step is left to egui: it knows where the first click was.
+    if !empty {
+        undoer.add_undo(&start);
+    }
+    if !redo.is_empty() {
+        // Done again and undone, so that they can be redone.
+        redo.iter().for_each(|step| undoer.add_undo(step));
+        let mut now = redo[redo.len() - 1].clone();
+        for _ in 0..redo.len() {
+            if let Some(step) = undoer.undo(&now).cloned() {
+                now = step;
+            }
+        }
+    }
+    state.set_undoer(undoer);
+    state.store(ctx, id);
+}
+
+/// Keeps the undo steps of the open note within `UNDO_OPEN`.
+#[derive(Clone)]
+struct UndoWatch {
+    /// How many steps egui was told to keep.
+    limit: usize,
+    caret: Option<CCursorRange>,
+    revision: u64,
+    /// When the caret moved, until egui makes it a step.
+    moved: Option<f64>,
+    /// How many steps may only be caret moves.
+    caret_steps: usize,
+}
+
+impl Default for UndoWatch {
+    fn default() -> Self {
+        Self { limit: UNDO_STEPS, caret: None, revision: 0, moved: None, caret_steps: 0 }
+    }
+}
+
+fn watch_undo(ctx: &egui::Context, doc: &Document, caret: Option<CCursorRange>) {
+    let id = text_id(doc);
+    let mut watch: UndoWatch = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    let fits = (UNDO_OPEN / doc.text.len().max(1)).clamp(3, UNDO_STEPS);
+    if fits == UNDO_STEPS && watch.limit == UNDO_STEPS {
+        return;
+    }
+    let now = ctx.input(|i| i.time);
+    if caret.is_some() && caret != watch.caret {
+        // Typing moves it too, but makes a step that changes the text.
+        watch.moved = (doc.revision() == watch.revision).then_some(now);
+        watch.caret = caret;
+    }
+    watch.revision = doc.revision();
+    // egui makes a step after a second; a bit early is safe.
+    if watch.moved.is_some_and(|t| now - t >= 0.9) {
+        watch.moved = None;
+        watch.caret_steps += 1;
+    }
+    // Room for the current text and for caret moves until they are dropped.
+    let spare = fits / 20 + 1;
+    // Not at every small change of the length: it copies every step.
+    let too_many = fits * 10 < watch.limit * 9;
+    let too_few = fits * 2 > watch.limit * 3;
+    if too_many || too_few || watch.caret_steps >= spare {
+        watch.limit = fits;
+        watch.caret_steps = 0;
+        rebuild_undo(ctx, doc, fits, fits + spare + 1, true);
+    }
+    ctx.data_mut(|d| d.insert_temp(id, watch));
+}
+
 /// Puts `sel` in the text box, and the focus if it asks for it. Returns the cursor.
 fn select(ctx: &egui::Context, doc: &Document, sel: Selection) -> usize {
     let id = text_id(doc);
@@ -150,11 +275,18 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                 let background = ui.painter().add(Shape::Noop);
 
                 let (matches, current, wrap) = (input.matches, input.current, input.wrap);
+                // The part of the text that is on screen.
+                let visible = viewport.y_range();
+                let layout =
+                    ui.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<TextLayout>>>(egui::Id::unique("editor_layout")).clone());
                 let mut layouter = |ui: &Ui, buf: &dyn TextBuffer, wrap_width: f32| {
-                    let mut job = highlight(buf.as_str(), font_size);
-                    mark_matches(&mut job, matches, current);
-                    job.wrap.max_width = if wrap { wrap_width } else { f32::INFINITY };
-                    ui.fonts_mut(|f| f.layout_job(job))
+                    let cursors: Vec<usize> = TextEditState::load(ui.ctx(), text_id)
+                        .and_then(|state| state.cursor.char_range())
+                        .map(|r| vec![r.primary.index.0, r.secondary.index.0])
+                        .unwrap_or_default();
+                    let width = if wrap { wrap_width } else { f32::INFINITY };
+                    let mut layout = layout.lock().unwrap_or_else(|e| e.into_inner());
+                    layout.galley(ui, buf.as_str(), (font_size, width), visible, &cursors, (matches, current))
                 };
                 let output = TextEdit::multiline(&mut doc.text)
                     .id(text_id)
@@ -190,6 +322,10 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
                     // A word wrapped across rows is underlined on its first row.
                     let right = if (a.center().y - b.center().y).abs() < 1.0 { b.min.x } else { a.min.x + 8.0 };
                     let offset = output.galley_pos.to_vec2();
+                    // Off screen it would only cost memory.
+                    if !ui.clip_rect().y_range().intersects((a.min.y + offset.y..=a.max.y + offset.y).into()) {
+                        continue;
+                    }
                     wavy_line(ui.painter(), a.min.x + offset.x, right + offset.x, a.max.y + offset.y - 2.0);
                 }
                 let text_bottom = output.galley_pos.y + output.galley.size().y;
@@ -247,6 +383,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, cursor_out: &mut usize, input: Edit
         *cursor_out = select(ui.ctx(), doc, sel);
         ui.ctx().request_repaint();
     }
+    watch_undo(ui.ctx(), doc, TextEditState::load(ui.ctx(), text_id).and_then(|s| s.cursor.char_range()));
     let (line_tops, content_end, selection, context_click) = output.inner;
     EditorView {
         scroll: PaneScroll {
@@ -303,7 +440,7 @@ fn fits(text: &str, range: &Range<usize>) -> bool {
 
 /// Gives search matches a background by splitting the job's sections at
 /// match edges. `matches` are sorted byte ranges.
-fn mark_matches(job: &mut LayoutJob, matches: &[Range<usize>], current: Option<usize>) {
+pub fn mark_matches(job: &mut LayoutJob, matches: &[Range<usize>], current: Option<usize>) {
     if matches.is_empty() {
         return;
     }
@@ -366,6 +503,8 @@ fn draw_line_numbers(
     let mut tops = Vec::new();
     let painter = ui.painter();
     let right = galley_pos.x - GUTTER_GAP;
+    let clip = ui.clip_rect().y_range();
+    let visible = egui::Rangef::new(clip.min - galley_pos.y, clip.max - galley_pos.y);
     let mut line = 1;
     let mut starts_line = true;
     for row in &galley.rows {
@@ -373,13 +512,16 @@ fn draw_line_numbers(
         if starts_line {
             tops.push(rect.top());
             let active = active_y.is_some_and(|y| rect.y_range().contains(y));
-            painter.text(
-                pos2(right, galley_pos.y + rect.center().y),
-                Align2::RIGHT_CENTER,
-                line,
-                editor_font(font_size - 1.0),
-                if active { TEXT_DIM } else { LINE_NUMBER },
-            );
+            // A big note has tens of thousands of lines, few of them on screen.
+            if visible.intersects(rect.y_range()) {
+                painter.text(
+                    pos2(right, galley_pos.y + rect.center().y),
+                    Align2::RIGHT_CENTER,
+                    line,
+                    editor_font(font_size - 1.0),
+                    if active { TEXT_DIM } else { LINE_NUMBER },
+                );
+            }
             line += 1;
         }
         starts_line = row.ends_with_newline;
@@ -387,35 +529,55 @@ fn draw_line_numbers(
     tops
 }
 
-/// Line-based colouring (headings, quotes, fenced code) at `size` points.
-pub fn highlight(text: &str, size: f32) -> LayoutJob {
-    let line_height = (size * 1.7).round();
-    let mut job = LayoutJob::default();
-    let mut in_code = false;
-    for line in text.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        let (font_id, color) = if trimmed.starts_with("```") {
-            in_code = !in_code;
-            (editor_font(size), TEXT_MUTED)
-        } else if in_code {
-            (editor_font(size), TEXT_CODE)
-        } else if is_heading(trimmed) {
-            (editor_bold_font(size), ACCENT)
-        } else if trimmed.starts_with('>') {
-            (editor_font(size), TEXT_DIM)
-        } else {
-            (editor_font(size), TEXT_EDITOR)
+/// The look of a line: headings, quotes, fenced code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Text,
+    Heading,
+    Quote,
+    Fence,
+    Code,
+}
+
+impl Style {
+    pub fn format(self, size: f32) -> TextFormat {
+        let (font_id, color) = match self {
+            Style::Text => (editor_font(size), TEXT_EDITOR),
+            Style::Heading => (editor_bold_font(size), ACCENT),
+            Style::Quote => (editor_font(size), TEXT_DIM),
+            Style::Fence => (editor_font(size), TEXT_MUTED),
+            Style::Code => (editor_font(size), TEXT_CODE),
         };
-        job.append(
-            line,
-            0.0,
-            TextFormat {
-                font_id,
-                color,
-                line_height: Some(line_height),
-                ..Default::default()
-            },
-        );
+        TextFormat { font_id, color, line_height: Some((size * 1.7).round()), ..Default::default() }
+    }
+}
+
+/// The style of every line of `text`.
+pub fn line_styles(text: &str) -> impl Iterator<Item = Style> {
+    let mut in_code = false;
+    text.split('\n').map(move |line| {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_code = !in_code;
+            Style::Fence
+        } else if in_code {
+            Style::Code
+        } else if is_heading(trimmed) {
+            Style::Heading
+        } else if trimmed.starts_with('>') {
+            Style::Quote
+        } else {
+            Style::Text
+        }
+    })
+}
+
+/// The whole text in one job, as egui would lay it out.
+#[cfg(test)]
+pub fn highlight(text: &str, size: f32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    for (line, style) in text.split_inclusive('\n').zip(line_styles(text)) {
+        job.append(line, 0.0, style.format(size));
     }
     job
 }
@@ -442,6 +604,126 @@ mod tests {
         assert!(!is_heading("####### seven"));
         assert!(!is_heading("#hashtag"));
         assert!(!is_heading("plain"));
+    }
+
+    #[test]
+    fn a_closed_big_note_keeps_its_newest_undo_steps() {
+        let ctx = egui::Context::default();
+        let path = std::env::temp_dir().join(format!("md-editor-undo-{}.md", std::process::id()));
+        let text = |n: usize| format!("{n}{}", "x".repeat(UNDO_KEPT / 3 - 10));
+        std::fs::write(&path, text(0)).unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        for n in 1..=9 {
+            replace_text(&ctx, &mut doc, text(n), (n, n));
+        }
+        // The texts undo goes back to, newest first.
+        let steps = |doc: &Document| {
+            let state = TextEditState::load(&ctx, text_id(doc)).unwrap();
+            let mut undoer = state.undoer();
+            let mut now = (state.cursor.char_range().unwrap_or_default(), doc.text.clone());
+            let mut out = Vec::new();
+            while let Some(step) = undoer.undo(&now).cloned() {
+                if step.1 != now.1 {
+                    out.push(step.1[..1].to_owned());
+                }
+                now = step;
+            }
+            out
+        };
+        assert_eq!(steps(&doc).len(), 9);
+        shorten_undo(&ctx, &doc);
+        assert_eq!(steps(&doc), ["8", "7", "6"]);
+        std::fs::remove_file(&path).unwrap();
+        shorten_undo(&ctx, &doc);
+        assert!(steps(&doc).is_empty());
+    }
+
+    #[test]
+    fn the_open_note_keeps_what_fits_and_its_redo_steps() {
+        let ctx = egui::Context::default();
+        let path = crate::document::tests::temp_dir().join("open-undo.md");
+        let text = |n: usize| format!("{n:02}{}", "x".repeat(UNDO_OPEN / 10 - 10));
+        std::fs::write(&path, text(0)).unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let caret = |n: usize| Some(CCursorRange::one(CCursor::new(n)));
+        let undo = |doc: &mut Document, redo: bool| {
+            let mut state = TextEditState::load(&ctx, text_id(doc)).unwrap();
+            let mut undoer = state.undoer();
+            let now = (state.cursor.char_range().unwrap_or_default(), doc.text.clone());
+            let step = if redo { undoer.redo(&now) } else { undoer.undo(&now) }.cloned();
+            state.set_undoer(undoer);
+            let Some((cursor, text)) = step else { return false };
+            state.cursor.set_char_range(Some(cursor));
+            state.store(&ctx, text_id(doc));
+            doc.text = text;
+            doc.edited();
+            true
+        };
+        watch_undo(&ctx, &doc, caret(0));
+        for n in 1..=14 {
+            replace_text(&ctx, &mut doc, text(n), (n, n));
+            watch_undo(&ctx, &doc, caret(n));
+        }
+        assert!(undo(&mut doc, false) && undo(&mut doc, false));
+        assert_eq!(doc.text[..2], *"12");
+        // A rebuild keeps both directions.
+        rebuild_undo(&ctx, &doc, 10, 10, true);
+        assert!(undo(&mut doc, true) && undo(&mut doc, true));
+        assert_eq!(doc.text[..2], *"14");
+        assert!(!undo(&mut doc, true));
+        let mut steps = 0;
+        while undo(&mut doc, false) {
+            steps += 1;
+        }
+        // The current text is one of the ten.
+        assert_eq!(steps, 9);
+    }
+
+    #[test]
+    fn limiting_an_empty_history_adds_no_step() {
+        let ctx = egui::Context::default();
+        let path = crate::document::tests::temp_dir().join("first-click.md");
+        std::fs::write(&path, "text").unwrap();
+        let doc = Document::open(&path).unwrap();
+        let id = text_id(&doc);
+        TextEditState::default().store(&ctx, id);
+        rebuild_undo(&ctx, &doc, 10, 12, true);
+        let undoer = TextEditState::load(&ctx, id).unwrap().undoer();
+        assert!(!undoer.has_undo(&(CCursorRange::default(), "other".into())));
+    }
+
+    /// Typing and clicking in turn, as egui sees it: every edit stays a step.
+    #[test]
+    fn dropped_caret_moves_do_not_join_edits() {
+        let ctx = egui::Context::default();
+        let path = crate::document::tests::temp_dir().join("clicks.md");
+        std::fs::write(&path, "x".repeat(UNDO_OPEN / 10)).unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let id = text_id(&doc);
+        for n in 0..6 {
+            for typed in [true, false] {
+                if typed {
+                    doc.text.replace_range(..1, &n.to_string());
+                    doc.edited();
+                }
+                let caret = CCursorRange::one(CCursor::new(if typed { 1 } else { 5 }));
+                let mut state = TextEditState::load(&ctx, id).unwrap_or_default();
+                state.cursor.set_char_range(Some(caret));
+                let mut undoer = state.undoer();
+                undoer.add_undo(&(caret, doc.text.clone()));
+                state.set_undoer(undoer);
+                state.store(&ctx, id);
+                rebuild_undo(&ctx, &doc, 10, 12, true);
+            }
+        }
+        let state = TextEditState::load(&ctx, id).unwrap();
+        let (mut undoer, mut now) = (state.undoer(), (state.cursor.char_range().unwrap(), doc.text.clone()));
+        let mut firsts = String::new();
+        while let Some(step) = undoer.undo(&now).cloned() {
+            firsts.push_str(&step.1[..1]);
+            now = step;
+        }
+        assert_eq!(firsts, "43210");
     }
 
     #[test]

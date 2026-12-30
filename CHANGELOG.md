@@ -4,7 +4,11 @@ All notable changes to md-editor are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.6] - 2026-12-30
+
+Big notes take far less memory, and links follow a renamed note or folder. Works
+with the MCP plugin 0.1.1
+([md-editor-mcp-plugin](https://github.com/navama-xyz/md-editor-mcp-plugin/releases/tag/v0.1.1)).
 
 ### Added
 

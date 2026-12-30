@@ -576,8 +576,64 @@ def file_menu(e, notes, n):
         e.wait(300)
 
 
+def links(e, notes, n):
+    """A folder is renamed that another note links to: updated, then left."""
+    e.open(notes / "README.md")
+    e.run("sidebar.tab", tab="files")
+    folder, note = notes / f"0-linked-{n}", notes / f"0-links-{n}.md"
+    folder.mkdir()  # sorts first, so it is the first row
+    (folder / "x.md").write_text("# X\n")
+    note.write_text("".join(f"[x {i}](0-linked-{n}/x.md#x)\n" for i in range(50)))
+    e.wait(500)
+    for name, answer in ((f"0-updated-{n}", "Enter"), (f"0-left-{n}", "Escape")):
+        before = note.read_text()
+        e.tool("click", x=60, y=127, button="secondary")
+        e.wait(200)
+        e.click(100, 218)  # Rename
+        e.wait(200)
+        e.type(name)
+        e.key("Enter")
+        e.wait(700)
+        e.key(answer)
+        e.wait(300)
+        renamed = folder.with_name(name)
+        e.expect(renamed.is_dir(), "Rename didn't rename")
+        after = before.replace(folder.name, name) if answer == "Enter" else before
+        e.expect(note.read_text() == after, f"{answer} gave other links")
+        folder = renamed
+    note.unlink()
+    shutil.rmtree(folder)
+    e.wait(300)
+
+
+def huge(e, notes, n):
+    """A 1 MB note: edits, all of it selected, undo, and scrolling far."""
+    path = notes / "huge.md"
+    path.write_text("".join(f"## Section {i}\n\nLine **{i}** of a big note, with some text to scroll past.\n\n- item {i}\n\n" for i in range(11000)))
+    e.open(path)
+    before = e.text()
+    for i in range(4):
+        e.click(500, 200 + i * 60)
+        e.type("word ")
+        e.wait(1200)
+    e.key("A", ctrl=True)
+    e.wait(300)
+    e.key("ArrowLeft")
+    for _ in range(4):
+        e.key("Z", ctrl=True)
+        e.wait(200)
+    e.expect(e.text() == before, "undo didn't bring the big note back")
+    for x, dy in ((500, -400000), (1000, -100000), (1000, 900000)):
+        e.tool("scroll", x=x, y=400, dx=0, dy=dy)
+        e.wait(300)
+    e.run("file.save")
+    e.open(notes / "README.md")
+    path.unlink()
+
+
 GROUPS = [
-    files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files, naming, file_menu,
+    files, typing, big, formatting, find, preview, layout, windows, export, capture, outside, new_files, naming, file_menu, links,
+    huge,
 ]
 
 

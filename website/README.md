@@ -7,6 +7,9 @@
   order and `group` the heading in the page list.
   Link to another page by its file: `[Install](install.md)`.
 - `layouts/`: the HTML. `static/`: styles and scripts.
+- The Benchmarks page and the four numbers on the home page come from
+  `docs/benchmarks/`. After measuring a new version, set it under
+  `[params.benchmarks]` in `hugo.toml`.
 - The GIFs, video, fonts and logos come from `docs/`, `assets/` and `design/`
   (see the end of `hugo.toml`), so nothing is stored twice.
 

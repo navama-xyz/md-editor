@@ -1,0 +1,5 @@
+{{- /* The numbers of the version in hugo.toml, from docs/benchmarks. */ -}}
+{{- $file := printf "benchmarks/%s.json" site.Params.benchmarks.version -}}
+{{- $r := resources.Get $file -}}
+{{- if not $r }}{{ errorf "docs/%s is missing" $file }}{{ end -}}
+{{- return transform.Unmarshal $r -}}

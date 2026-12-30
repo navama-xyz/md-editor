@@ -1,0 +1,4 @@
+{{- $s := div (float .) 1000 -}}
+{{- $t := printf "%.2f s" $s -}}
+{{- if ge $s 1.0 }}{{ $t = printf "%.1f s" $s }}{{ end -}}
+{{- return $t -}}
